@@ -35,6 +35,7 @@ import {
   type FeedItem,
 } from './model';
 import { ActorAvatar, FeedRow, MiniTrack, TurnDot } from './parts';
+import QueryContainer from './QueryContainer';
 import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON, SECTION_LABEL, TEXT_BUTTON } from './styles';
 
 type AgentView = Extract<DashboardView, { kind: 'agent' }>;
@@ -438,9 +439,9 @@ export default function AgentDetail({
                   );
                 })}
               </ul>
-              <div className="@container sticky top-0 min-w-0 flex-1">
+              <QueryContainer className="sticky top-0 min-w-0 flex-1">
                 <RequestProgress key={selected.recordId} agentCase={selected} onOpenRecord={onOpenRecord} />
-              </div>
+              </QueryContainer>
             </div>
           ) : (
             <p className={`px-4 py-10 text-center text-[13px] text-text-secondary ${CARD}`}>

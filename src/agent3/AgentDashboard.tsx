@@ -36,6 +36,7 @@ import {
   type StageCounts,
 } from './model';
 import { ActorAvatar, FeedRow, TurnDot } from './parts';
+import QueryContainer from './QueryContainer';
 import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_BUTTON } from './styles';
 
 type OpenAgent = (agent: AgentId, stages: AgentStage[] | null) => void;
@@ -399,7 +400,8 @@ function ActivityPanel({
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3.5">
         <h2 className="text-sm font-medium text-text-primary">Activity</h2>
         <span className="flex-1" />
-        <div role="tablist" aria-label="Show activity by" className="flex items-center gap-1">
+        {/* Kept whole: when the labels do not fit beside the title, the row drops below it. */}
+        <div role="tablist" aria-label="Show activity by" className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
           {FEED_FILTERS.map((option) => (
             <button
               key={option.id}
@@ -410,7 +412,7 @@ function ActivityPanel({
                 setFilter(option.id);
                 setLimit(FEED_PAGE);
               }}
-              className={`h-6 rounded-full px-2.5 text-xs font-medium transition-colors ${
+              className={`h-6 whitespace-nowrap rounded-full px-2.5 text-xs font-medium transition-colors ${
                 filter === option.id ? 'bg-[#e7eafd] text-primary' : 'text-text-secondary hover:bg-surface-variant'
               }`}
             >
@@ -588,7 +590,10 @@ export default function AgentDashboard({
         </button>
       </header>
 
-      <div className="@container min-h-0 flex-1 overflow-y-auto">
+      <QueryContainer
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        containerClassName="min-h-0 flex-1 overflow-y-auto"
+      >
         {!on ? (
           <Welcome />
         ) : view.kind === 'agent' ? (
@@ -602,7 +607,7 @@ export default function AgentDashboard({
         ) : (
           <Home cases={cases} onOpenAgent={openAgent} onOpenRecord={onOpenRecord} />
         )}
-      </div>
+      </QueryContainer>
     </div>
   );
 }
