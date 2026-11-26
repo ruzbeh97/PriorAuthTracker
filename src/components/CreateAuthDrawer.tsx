@@ -49,7 +49,7 @@ const PATIENT_OPTIONS = (() => {
   const seen = new Set<string>();
   const patients: Array<{ name: string; dob: string; mrn: string }> = [];
   for (const entry of [
-    { name: 'Jordan Reyes', dob: '03/14/1998', mrn: '004821735' },
+    { name: 'Jordan Reyes', dob: '01/14/1986', mrn: '004821735' },
     ...mockAuthRecords.map((record) => ({
       name: record.patient.name,
       dob: record.patient.dob,

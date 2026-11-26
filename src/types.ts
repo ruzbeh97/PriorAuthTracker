@@ -44,12 +44,16 @@ export interface AuthRecord {
     name: string;
     planId: string;
   };
+  /** Set once someone corrects the member ID on file. Otherwise the demo derives one per patient. */
+  memberId?: string;
   startDate: string;
   endDate: string;
   visitsAuthorized: number;
   visitsCompleted: number;
   visitsScheduled: number;
   state: AuthState;
+  /** Set each time the state changes. */
+  stateChangedAt?: string;
   status: AuthStatus;
   facility: string;
   provider: string;

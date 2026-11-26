@@ -1,4 +1,5 @@
 import type { AuthRecord } from '../types';
+import { EXPIRING_WITHIN_DAYS, LOW_VISITS_REMAINING } from '../lifecycle';
 
 interface ScorecardsProps {
   records: AuthRecord[];
@@ -21,14 +22,16 @@ function Scorecard({ title, value, subtitle }: ScorecardProps) {
 }
 
 export default function Scorecards({ records }: ScorecardsProps) {
-  const needsAuth = records.filter((r) => r.status === 'Needs Auth').length;
+  const needsAuth = records.filter((r) => r.status === 'Needs Auth' && r.state !== 'Auth Requested').length;
+  const authRequested = records.filter((r) => r.state === 'Auth Requested').length;
   const expiringSoon = records.filter((r) => r.status === 'Expiring Soon').length;
   const expired = records.filter((r) => r.status === 'Expired').length;
 
   return (
     <div className="flex gap-3 items-start pt-8 pb-4 px-4">
-      <Scorecard title="Needs Authorization" value={needsAuth} subtitle="Missing Authorizations" />
-      <Scorecard title="Expiring Soon" value={expiringSoon} subtitle="<7 days or <2 visits" />
+      <Scorecard title="Needs Authorization" value={needsAuth} subtitle="Not yet requested" />
+      <Scorecard title="Auth Requested" value={authRequested} subtitle="Awaiting payer decision" />
+      <Scorecard title="Expiring Soon" value={expiringSoon} subtitle={`≤${EXPIRING_WITHIN_DAYS} days or ≤${LOW_VISITS_REMAINING} visits left`} />
       <Scorecard title="Expired" value={expired} subtitle="Needs Authorization" />
     </div>
   );

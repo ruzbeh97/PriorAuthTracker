@@ -8,6 +8,8 @@ import CopyButton from './CopyButton';
 import { formatAuthDate, formatAuthDateFromDate, parseAuthDate } from '../utils';
 import { ASSIGNEE_INDIVIDUALS } from '../assignees';
 import { usePrototypeVersion } from '../prototypeVersion';
+import AgentCasePanel from '../agent/AgentCasePanel';
+import { chartAttachmentsFor, useAgent } from '../agent/agentStore';
 
 const VisitNoteReadOnlyPanel = lazy(async () => {
   const { VisitNoteReadOnlyPanel: Panel } = await import('@visit-note/patient-chart');
@@ -26,6 +28,8 @@ interface AuthDetailPanelProps {
   tableCollapsed?: boolean;
   onExpandTable?: () => void;
   separated?: boolean;
+  /** Render only the authorization details, filling the parent, without the panel chrome. */
+  embedded?: boolean;
 }
 
 const PAYER_PORTAL_URLS: Record<string, string> = {
@@ -77,7 +81,7 @@ interface PendingReassignment {
   type: 'completed' | 'scheduled';
 }
 
-export default function AuthDetailPanel({ record, allRecords, onClose, onReassignVisit, onDetailChange, onAddNote, onDeleteNote, tableCollapsed, onExpandTable, separated = false }: AuthDetailPanelProps) {
+export default function AuthDetailPanel({ record, allRecords, onClose, onReassignVisit, onDetailChange, onAddNote, onDeleteNote, tableCollapsed, onExpandTable, separated = false, embedded = false }: AuthDetailPanelProps) {
   const isP00 = usePrototypeVersion().version === 'P00';
   const visitsRemaining = record.visitsAuthorized - record.visitsCompleted;
   const unscheduled = Math.max(0, visitsRemaining - record.visitsScheduled);
@@ -301,10 +305,10 @@ export default function AuthDetailPanel({ record, allRecords, onClose, onReassig
   const bothWidthClass = customOrder ? 'w-[1200px]' : 'w-[880px]';
 
   return (
-    <div className={`flex h-full ${separated ? 'gap-3' : 'bg-white border border-outline rounded-r-lg overflow-hidden'} ${tableCollapsed ? 'flex-1 min-w-0' : 'shrink-0'}`}>
+    <div className={embedded ? 'flex min-h-0 min-w-0 flex-1' : `flex h-full ${separated ? 'gap-3' : 'bg-white border border-outline rounded-r-lg overflow-hidden'} ${tableCollapsed ? 'flex-1 min-w-0' : 'shrink-0'}`}>
 
-    <div className={`flex h-full overflow-hidden ${separated ? 'bg-white border border-outline rounded-lg' : ''} ${tableCollapsed ? 'flex-1 min-w-0' : portalOpen ? bothWidthClass : panelWidthClass}`}>
-      {portalOpen && (
+    <div className={embedded ? 'flex min-h-0 min-w-0 flex-1 overflow-hidden' : `flex h-full overflow-hidden ${separated ? 'bg-white border border-outline rounded-lg' : ''} ${tableCollapsed ? 'flex-1 min-w-0' : portalOpen ? bothWidthClass : panelWidthClass}`}>
+      {portalOpen && !embedded && (
         <div className={`${tableCollapsed ? 'flex-1 min-w-0' : 'w-[440px] shrink-0'} flex flex-col border-r border-outline`}>
           <div className="flex items-center gap-2 px-3 py-2 border-b border-outline shrink-0">
             <div className="flex-1 flex items-center bg-[#f5f5f5] border border-outline rounded-full overflow-hidden">
@@ -359,9 +363,9 @@ export default function AuthDetailPanel({ record, allRecords, onClose, onReassig
         </div>
       )}
 
-      <div className={`${tableCollapsed ? 'flex-1 min-w-0' : `${panelWidthClass} shrink-0`} flex flex-col overflow-hidden`}>
+      <div className={`${embedded || tableCollapsed ? 'flex-1 min-w-0' : `${panelWidthClass} shrink-0`} flex flex-col overflow-hidden`}>
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-3.5 border-b border-outline shrink-0">
+      <div className={`flex items-center justify-between border-b border-outline shrink-0 ${embedded ? 'px-4 py-2' : 'px-6 py-3.5'}`}>
         <div className="flex items-center gap-3">
           {onClose && (
             <button
@@ -381,7 +385,7 @@ export default function AuthDetailPanel({ record, allRecords, onClose, onReassig
               <PanelLeftOpen className="w-4 h-4 text-text-secondary" />
             </button>
           )}
-          <h2 className="text-xl font-medium text-text-primary">
+          <h2 className={`${embedded ? 'text-base' : 'text-xl'} font-medium text-text-primary`}>
             {activeAction === 'assign'
               ? 'Patient Demographics'
               : activeAction === 'attachments'
@@ -394,6 +398,8 @@ export default function AuthDetailPanel({ record, allRecords, onClose, onReassig
           </h2>
         </div>
         <div className="flex items-center gap-2">
+          {!embedded && (
+          <>
           <button
             onClick={() => {
               setPortalOpen((prev) => {
@@ -410,6 +416,8 @@ export default function AuthDetailPanel({ record, allRecords, onClose, onReassig
             <Globe className="w-5 h-5" />
           </button>
           <span className="w-px h-7 bg-outline" />
+          </>
+          )}
           <button
             type="button"
             disabled={!hasPendingChanges}
@@ -487,6 +495,8 @@ export default function AuthDetailPanel({ record, allRecords, onClose, onReassig
             </div>
           </div>
         </div>
+
+        {!embedded && <AgentCasePanel record={record} />}
 
         {/* Divider */}
         <div className="my-3 border-t border-outline" />
@@ -936,6 +946,7 @@ export default function AuthDetailPanel({ record, allRecords, onClose, onReassig
     </div>
 
     {/* Side icon strip */}
+    {!embedded && (
     <div className={`flex flex-col items-center gap-1 px-2 py-4 ${separated ? 'border border-outline rounded-lg bg-white' : 'border-l border-outline'}`}>
       {([
         { id: 'details', icon: CheckCircle, label: 'Authorization Details' },
@@ -963,6 +974,7 @@ export default function AuthDetailPanel({ record, allRecords, onClose, onReassig
         );
       })}
     </div>
+    )}
     </div>
   );
 }
@@ -1215,6 +1227,8 @@ interface Attachment {
   documentDate: string;
   uploadedBy: string;
   tags: string[];
+  /** Filed by the agent from a payer reply. */
+  fromAgent?: boolean;
 }
 
 const ATTACHMENT_TYPE_STYLES: Record<Attachment['type'], string> = {
@@ -1233,12 +1247,29 @@ const MOCK_ATTACHMENTS: Attachment[] = Array.from({ length: 12 }, (_, i) => ({
   tags: [],
 }));
 
-function AttachmentsView({ record: _record }: { record: AuthRecord }) {
+function AttachmentsView({ record }: { record: AuthRecord }) {
+  const { on, state } = useAgent();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [searchQuery, setSearchQuery] = useState('');
   const [tagValue, setTagValue] = useState('');
 
-  const attachments = MOCK_ATTACHMENTS;
+  // Files from payer replies are filed here by the agent, newest first.
+  const filed = useMemo<Attachment[]>(
+    () =>
+      on
+        ? chartAttachmentsFor(state.messages, record.id).map((file) => ({
+            id: file.id,
+            type: 'Payer',
+            name: file.name,
+            documentDate: formatAuthDateFromDate(new Date(file.receivedAt)),
+            uploadedBy: `Agent, from ${file.channel}`,
+            tags: [file.from],
+            fromAgent: true,
+          }))
+        : [],
+    [on, state.messages, record.id],
+  );
+  const attachments = [...filed, ...MOCK_ATTACHMENTS];
   const filtered = attachments.filter(a =>
     a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     a.type.toLowerCase().includes(searchQuery.toLowerCase())
@@ -1358,7 +1389,14 @@ function AttachmentsView({ record: _record }: { record: AuthRecord }) {
                       {att.type}
                     </span>
                   </td>
-                  <td className="py-2.5 px-3 text-text-primary whitespace-nowrap">{att.name}</td>
+                  <td className="py-2.5 px-3 text-text-primary whitespace-nowrap">
+                    {att.name}
+                    {att.fromAgent && (
+                      <span className="ml-2 inline-flex h-5 items-center rounded-md bg-[#e3f4e4] px-1.5 text-[11px] font-medium text-[#256b2a]">
+                        New
+                      </span>
+                    )}
+                  </td>
                   <td className="py-2.5 px-3 text-text-primary whitespace-nowrap">{att.documentDate}</td>
                   <td className="py-2.5 px-3 text-text-primary whitespace-nowrap">{att.uploadedBy}</td>
                   <td className="py-2.5 px-3 text-text-secondary whitespace-nowrap">{att.tags.length === 0 ? '--' : att.tags.join(', ')}</td>

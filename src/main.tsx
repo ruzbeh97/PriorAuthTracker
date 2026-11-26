@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App'
 import { PrototypeVersionProvider } from './prototypeVersion'
+import { AgentProvider } from './agent/AgentProvider'
 import { ensureSnippetsSeeded } from './preferences/utils/seedSnippets'
 import { ensureUserGroupsSeeded } from './assignees'
 import { ensureAuthStatesSeeded } from './authStates'
@@ -16,7 +17,9 @@ ensureAuthStatesSeeded()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <PrototypeVersionProvider>
-      <App />
+      <AgentProvider>
+        <App />
+      </AgentProvider>
     </PrototypeVersionProvider>
   </StrictMode>,
 )

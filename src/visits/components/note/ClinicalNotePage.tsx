@@ -110,7 +110,7 @@ export function ClinicalNotePage({ headerActions, onBack, onToast }: ClinicalNot
             <div className="patient-chart-identity">
               <span className="patient-chart-avatar">H</span>
               <strong>Harry Potter</strong>
-              <span>(MRN: 1327813, DOB: 01/01/1995)</span>
+              <span>(MRN: 1327813, DOB: 01/14/1986)</span>
               <button type="button" aria-label="Patient menu">⌄</button>
               <button type="button" aria-label="Copy patient details">▢</button>
               <button type="button" aria-label="Patient documents">▣</button>

@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, Fra
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, Filter, SlidersHorizontal, Download, Plus, X, User, UserPlus, Circle, Pencil, Trash2, MessageSquare } from 'lucide-react';
 import { mockAuthRecords } from '../data';
-import { groupRecords, formatAuthDate, parseAuthDateSortValue } from '../utils';
+import { groupRecords, formatAuthDate, formatStateSince, parseAuthDateSortValue, stateSinceFor } from '../utils';
 import type { GroupingKey, GroupOrderField, PatientGroup } from '../utils';
 import FilterDropdown from './FilterDropdown';
 import DisplayMenu, { DEFAULT_VISIBLE_COLUMNS } from './DisplayMenu';
@@ -11,14 +11,38 @@ import { applyFilters, EMPTY_FILTERS, isFiltersEmpty } from './FilterPanel';
 import type { Filters } from './FilterPanel';
 import BulkActions from './BulkActions';
 import AuthDetailPanel from './AuthDetailPanel';
-import { usePrototypeVersion } from '../prototypeVersion';
+import { hasAgentCasePage, hasAgentDashboard, usePrototypeVersion } from '../prototypeVersion';
 import { OPEN_CREATE_AUTH_EVENT } from './CreateAuthDrawer';
 import type { AuthRecord, AuthState, TimelineEntry } from '../types';
 import { migrateAuthState } from '../types';
+import { EXPIRING_WITHIN_DAYS, LOW_VISITS_REMAINING, isPreAuth, withDerivedStatus } from '../lifecycle';
 import UtilizationBar from './UtilizationBar';
 import { parseAssigneeNames } from '../tasks';
 import { isAssigneeGroup } from '../assignees';
 import { stateChipStyle, useAuthStateConfig } from '../authStates';
+import { useAgent } from '../agent/agentStore';
+import { agentUpdateLanded, applyAgentUpdates } from '../agent/records';
+import { bucketFor } from '../agent/scripts';
+import AuthPackagePage from '../cart/AuthPackagePage';
+import AgentCasePage from '../agent2/AgentCasePage';
+import AgentDashboard, { AgentViewSwitch } from '../agent3/AgentDashboard';
+import type { DashboardView } from '../agent3/model';
+import { initialPackage, type PackageState, type PackageUpdate, type PortalSubmission } from '../cart/packageState';
+import { AgentStatusCell, AgentTrackerHeader } from '../agent/TrackerAgent';
+import type { RecordUpdate } from '../agent/types';
+
+// Agent edits to note-driven authorizations are handed to the app shell once. The shell keeps
+// those records, so replaying an edit after the tracker remounts would undo later changes.
+const publishedAgentUpdates = new Set<string>();
+
+type Scorecard = 'needs-auth' | 'auth-requested' | 'expiring-soon' | 'expired';
+
+const SCORECARD_MATCH: Record<Scorecard, (record: AuthRecord) => boolean> = {
+  'needs-auth': (record) => record.status === 'Needs Auth' && record.state !== 'Auth Requested',
+  'auth-requested': (record) => record.state === 'Auth Requested',
+  'expiring-soon': (record) => record.status === 'Expiring Soon',
+  expired: (record) => record.status === 'Expired',
+};
 
 const AUTH_TIMELINE_KEY = 'prior-auth:auth-timelines';
 const AUTH_TIMELINE_EVENT = 'prior-auth:auth-timelines';
@@ -54,18 +78,21 @@ function publishAuthTimelines(records: AuthRecord[]) {
   window.dispatchEvent(new CustomEvent(AUTH_TIMELINE_EVENT, { detail: snapshot }));
 }
 
-function StateChip({ state }: { state: string }) {
+function StateChip({ state, since }: { state: string; since: string }) {
   const states = useAuthStateConfig();
   // States carry the color set in Preferences; anything unconfigured stays neutral.
   const style = stateChipStyle(states.find((entry) => entry.name === state)?.color);
+  const when = formatStateSince(since);
   return (
     <span
-      className={`inline-flex items-center px-2 h-7 rounded-lg text-[12px] font-medium leading-[18px] whitespace-nowrap ${
-        style ? '' : 'bg-outline text-text-primary'
-      }`}
+      className={`inline-flex rounded-lg px-2 text-[12px] font-medium leading-[18px] whitespace-nowrap ${
+        when ? 'flex-col justify-center py-0.5' : 'h-7 items-center'
+      } ${style ? '' : 'bg-outline text-text-primary'}`}
       style={style}
+      title={when ? `${state} since ${when}` : undefined}
     >
       {state}
+      {when && <span className="text-[11px] font-normal leading-4 opacity-80">{when}</span>}
     </span>
   );
 }
@@ -149,6 +176,8 @@ function sortValue(record: AuthRecord, field: OrderField) {
       return record.payer.name.toLowerCase();
     case 'state':
       return record.state.toLowerCase();
+    case 'stateDate':
+      return Date.parse(stateSinceFor(record)) || 0;
     case 'status':
       return record.status.toLowerCase();
     case 'type':
@@ -600,8 +629,10 @@ export default function PriorAuthTracker2({
   registerNavigate,
   registerClearSelection,
 }: PriorAuthTracker2Props) {
-  const isP00 = usePrototypeVersion().version === 'P00';
-  const [records, setRecords] = useState<AuthRecord[]>(mockAuthRecords);
+  const version = usePrototypeVersion().version;
+  const isP00 = version === 'P00';
+  const [storedRecords, setRecords] = useState<AuthRecord[]>(mockAuthRecords);
+  const records = useMemo(() => storedRecords.map(withDerivedStatus), [storedRecords]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [activeTab, setActiveTab] = useState<'pre-certs' | 'referrals'>('pre-certs');
@@ -615,10 +646,12 @@ export default function PriorAuthTracker2({
   const [renamingViewId, setRenamingViewId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [editingViewId, setEditingViewId] = useState<string | null>(null);
-  const [activeScorecard, setActiveScorecard] = useState<'needs-auth' | 'expiring-soon' | 'expired' | null>(null);
+  const [activeScorecard, setActiveScorecard] = useState<Scorecard | null>(null);
   const [assigneeDropdownId, setAssigneeDropdownId] = useState<string | null>(null);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
   const [tableCollapsed, setTableCollapsed] = useState(false);
+  // Agent 3 opens on the agents dashboard. The table is the other half of the same page.
+  const [dashboardView, setDashboardView] = useState<DashboardView>({ kind: 'home' });
   const [displayOpen, setDisplayOpen] = useState(false);
   const [orderBy, setOrderBy] = useState<OrderField>('startDate');
   const [orderDir, setOrderDir] = useState<'asc' | 'desc'>('desc');
@@ -652,6 +685,72 @@ export default function PriorAuthTracker2({
     publishAuthTimelines(records);
   }, [records]);
 
+  const agent = useAgent();
+  const agentOn = agent.on;
+  const agentActions = agent.actions;
+  const agentLog = agent.state.recordLog;
+  const agentCases = agent.state.cases;
+  const agentFilter = agentOn ? agent.state.filter : null;
+  const agentFocus = agent.state.focus;
+
+  // Every record in the tracker needs authorization, so the agent takes each one on.
+  useEffect(() => {
+    if (agentOn) agentActions.ensureCases(records);
+  }, [agentOn, agentActions, records]);
+
+  // The agent writes to records the way a person would: fields, a note, and an activity entry.
+  const appliedAgentUpdates = useRef(new Set<string>());
+  const agentUpdatesToPublish = useRef<RecordUpdate[]>([]);
+  useEffect(() => {
+    if (!agentOn) return;
+    const pending = agentLog.filter(
+      (update) =>
+        !appliedAgentUpdates.current.has(update.id) &&
+        !publishedAgentUpdates.has(update.id) &&
+        records.some((record) => record.id === update.recordId),
+    );
+    if (pending.length === 0) return;
+    for (const update of pending) {
+      appliedAgentUpdates.current.add(update.id);
+      if (records.find((record) => record.id === update.recordId)?.orderSource) {
+        agentUpdatesToPublish.current.push(update);
+      }
+    }
+    setRecords((current) => applyAgentUpdates(current, pending));
+  }, [agentOn, agentLog, records]);
+
+  // Note-driven authorizations also live in the app shell, which syncs them back to the chart.
+  useEffect(() => {
+    if (agentUpdatesToPublish.current.length === 0) return;
+    const waiting: RecordUpdate[] = [];
+    for (const update of agentUpdatesToPublish.current) {
+      const record = records.find((entry) => entry.id === update.recordId);
+      if (!record) continue;
+      if (!agentUpdateLanded(record, update)) {
+        waiting.push(update);
+        continue;
+      }
+      publishedAgentUpdates.add(update.id);
+      onOrderAuthRecordUpdate?.(record);
+    }
+    agentUpdatesToPublish.current = waiting;
+  }, [records, onOrderAuthRecordUpdate]);
+
+  // "Open authorization" from an email, fax, text, or toast lands here.
+  const [seenAgentFocus, setSeenAgentFocus] = useState<typeof agentFocus>(null);
+  if (agentFocus !== seenAgentFocus) {
+    setSeenAgentFocus(agentFocus);
+    if (agentFocus) setSelectedRecordId(agentFocus.recordId);
+  }
+  useEffect(() => {
+    if (agentFocus) agentActions.consumeFocus();
+  }, [agentFocus, agentActions]);
+
+  useEffect(() => {
+    agentActions.setOpenRecord(selectedRecordId);
+    return () => agentActions.setOpenRecord(null);
+  }, [agentActions, selectedRecordId]);
+
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -669,15 +768,29 @@ export default function PriorAuthTracker2({
     return includeArchived ? filtered : filtered.filter((record) => record.state !== 'Archived');
   }, [records, filters, includeArchived]);
 
-  const needsAuth = baseFilteredRecords.filter((r) => r.status === 'Needs Auth').length;
-  const expiringSoon = baseFilteredRecords.filter((r) => r.status === 'Expiring Soon').length;
-  const expired = baseFilteredRecords.filter((r) => r.status === 'Expired').length;
+  // The dashboard counts every authorization on the tracker, whatever the table is filtered to.
+  const dashboardRecords = useMemo(() => records.filter((record) => record.state !== 'Archived'), [records]);
+
+  const needsAuth = baseFilteredRecords.filter(SCORECARD_MATCH['needs-auth']).length;
+  const authRequested = baseFilteredRecords.filter(SCORECARD_MATCH['auth-requested']).length;
+  const expiringSoon = baseFilteredRecords.filter(SCORECARD_MATCH['expiring-soon']).length;
+  const expired = baseFilteredRecords.filter(SCORECARD_MATCH.expired).length;
 
   const filteredRecords = useMemo(() => {
+    if (agentOn) {
+      // With the agent on, the scorecards group by who has the next move.
+      if (!agentFilter) return baseFilteredRecords;
+      return baseFilteredRecords.filter((r) => {
+        // Acting on a request moves it to another pile. It stays listed while it is open,
+        // so the authorizer does not lose their place.
+        if (r.id === selectedRecordId) return true;
+        const agentCase = agentCases[r.id];
+        return !!agentCase && bucketFor(agentCase.stage) === agentFilter;
+      });
+    }
     if (!activeScorecard) return baseFilteredRecords;
-    const statusMap = { 'needs-auth': 'Needs Auth', 'expiring-soon': 'Expiring Soon', 'expired': 'Expired' } as const;
-    return baseFilteredRecords.filter((r) => r.status === statusMap[activeScorecard]);
-  }, [baseFilteredRecords, activeScorecard]);
+    return baseFilteredRecords.filter(SCORECARD_MATCH[activeScorecard]);
+  }, [baseFilteredRecords, activeScorecard, agentOn, agentFilter, agentCases, selectedRecordId]);
 
   const displayedRecords = useMemo(() => {
     const next = [...filteredRecords];
@@ -694,8 +807,8 @@ export default function PriorAuthTracker2({
   }, [filteredRecords, orderBy, orderDir]);
 
   const groups = useMemo(
-    () => groupRecords(displayedRecords, grouping, groupOrder, groupDir),
-    [displayedRecords, grouping, groupOrder, groupDir],
+    () => groupRecords(displayedRecords, grouping, groupOrder, groupDir, orderBy === 'stateDate'),
+    [displayedRecords, grouping, groupOrder, groupDir, orderBy],
   );
   const flatRecordIds = useMemo(() => {
     const ids: string[] = [];
@@ -862,7 +975,17 @@ export default function PriorAuthTracker2({
         if (r.id !== recordId) return r;
         const updated = silent ? { ...r } : { ...r, timeline: [...(r.timeline || []), entry] };
         switch (field) {
-          case 'Authorization Number': updated.authNumber = to; break;
+          case 'Authorization Number':
+            updated.authNumber = to;
+            // A payer only issues an auth number on approval, so a pending request becomes authorized.
+            if (to.trim() && isPreAuth(r)) {
+              updated.state = 'Authorized';
+              updated.stateChangedAt = now;
+              if (!silent) {
+                updated.timeline = [...(updated.timeline || []), { ...entry, id: `${entry.id}-state`, action: { kind: 'detail_changed', field: 'State', from: r.state, to: 'Authorized' } }];
+              }
+            }
+            break;
           case 'Assigned To': updated.assignedTo = to; break;
           case 'Provider': updated.provider = to; break;
           case 'Facility': updated.facility = to; break;
@@ -871,7 +994,10 @@ export default function PriorAuthTracker2({
           case 'Payer':
           case 'Insurance': updated.payer = { ...r.payer, name: to }; break;
           case 'Tags': updated.tags = to ? [to] : []; break;
-          case 'State': updated.state = migrateAuthState(to); break;
+          case 'State':
+            updated.state = migrateAuthState(to);
+            if (updated.state !== r.state) updated.stateChangedAt = now;
+            break;
           case 'Visits Authorized': updated.visitsAuthorized = parseInt(to, 10) || 0; break;
           case 'Auth Notes': updated.authNotes = to; break;
           case 'Tracking Type':
@@ -919,6 +1045,20 @@ export default function PriorAuthTracker2({
     );
   }, []);
 
+  const [packages, setPackages] = useState<Record<string, PackageState>>({});
+  const handlePackageChange = useCallback((recordId: string, update: PackageUpdate) => {
+    setPackages((prev) => ({ ...prev, [recordId]: update(prev[recordId] ?? initialPackage()) }));
+  }, []);
+  const handlePackageSubmitted = useCallback((recordId: string, submission: PortalSubmission) => {
+    const record = records.find((item) => item.id === recordId);
+    if (!record) return;
+    const portal = `the ${record.payer.name} portal`;
+    handleAddNote(
+      recordId,
+      `Submitted to ${portal}. Reference ${submission.reference}. ${submission.documents} document${submission.documents === 1 ? '' : 's'} attached.`,
+    );
+  }, [records, handleAddNote]);
+
   const handleBulkAssignOwner = useCallback((owner: string) => {
     const selected = records.filter((record) => selectedIds.has(record.id));
     selected.forEach((record) => onAuthorizationAssigned?.(record, record.assignedTo, owner));
@@ -951,7 +1091,10 @@ export default function PriorAuthTracker2({
 
   const handleBulkArchive = useCallback(() => {
     setRecords((prev) => {
-      const next = prev.map((r) => (selectedIds.has(r.id) ? { ...r, state: 'Archived' as AuthState } : r));
+      const archivedAt = new Date().toISOString();
+      const next = prev.map((r) =>
+        selectedIds.has(r.id) ? { ...r, state: 'Archived' as AuthState, stateChangedAt: archivedAt } : r,
+      );
       next.forEach((record) => {
         if (selectedIds.has(record.id) && record.orderSource) onOrderAuthRecordUpdate?.(record);
       });
@@ -977,13 +1120,16 @@ export default function PriorAuthTracker2({
     isP00 && col.key === 'utilization' ? { ...col, label: 'Utilization' } : col,
   );
   const utilizationVisible = labeledColumns.some((col) => col.key === 'utilization');
+  const agentColumn = { key: 'agent', label: 'Agent', width: 'w-[250px]' };
   const TABLE_COLUMNS = isP00
     ? labeledColumns.flatMap((col) => {
         if (col.key === 'utilization') return [col, ordersColumn];
         if (!utilizationVisible && col.key === 'end') return [col, ordersColumn];
         return [col];
       })
-    : labeledColumns;
+    : agentOn
+      ? labeledColumns.flatMap((col) => (col.key === 'authNumber' ? [col, agentColumn] : [col]))
+      : labeledColumns;
 
   const isGrouped = grouping !== 'none';
   // Expand + checkbox columns, the visible data columns, and the sticky assignee column.
@@ -992,9 +1138,59 @@ export default function PriorAuthTracker2({
   const allSelected = filteredRecords.length > 0 && selectedIds.size === filteredRecords.length;
   const someSelected = selectedIds.size > 0 && !allSelected;
 
+  if (hasAgentCasePage(version) && selectedRecord) {
+    return (
+      <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
+        <AgentCasePage
+          key={selectedRecord.id}
+          record={selectedRecord}
+          allRecords={records}
+          onDetailChange={handleDetailChange}
+          onReassignVisit={handleReassignVisit}
+          onAddNote={handleAddNote}
+          onDeleteNote={handleDeleteNote}
+          onBack={() => { setSelectedRecordId(null); setTableCollapsed(false); }}
+        />
+      </main>
+    );
+  }
+
+  if (hasAgentDashboard(version) && dashboardView.kind !== 'table') {
+    return (
+      <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
+        <AgentDashboard
+          records={dashboardRecords}
+          view={dashboardView}
+          onViewChange={setDashboardView}
+          onOpenRecord={setSelectedRecordId}
+        />
+      </main>
+    );
+  }
+
+  if (version === 'Shopping Cart' && selectedRecord) {
+    return (
+      <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
+        <AuthPackagePage
+          key={selectedRecord.id}
+          record={selectedRecord}
+          allRecords={records}
+          pkg={packages[selectedRecord.id] ?? initialPackage()}
+          onChange={handlePackageChange}
+          onDetailChange={handleDetailChange}
+          onReassignVisit={handleReassignVisit}
+          onAddNote={handleAddNote}
+          onDeleteNote={handleDeleteNote}
+          onBack={() => { setSelectedRecordId(null); setTableCollapsed(false); }}
+          onSubmitted={handlePackageSubmitted}
+        />
+      </main>
+    );
+  }
+
   return (
     <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
-      <div className={`flex flex-col min-h-0 min-w-0 bg-white border border-outline overflow-hidden relative transition-all duration-200 ${isDetailOpen ? 'rounded-l-lg border-r-0' : 'rounded-lg'} ${isDetailOpen ? (tableCollapsed ? 'w-0 opacity-0 pointer-events-none p-0 border-0' : 'flex-1') : 'flex-1'}`}>
+      <div className={`flex flex-col min-h-0 min-w-0 bg-white border border-outline overflow-hidden relative ${version === 'Shopping Cart' ? 'transition-opacity duration-200' : 'transition-all duration-200'} ${isDetailOpen ? 'rounded-l-lg border-r-0' : 'rounded-lg'} ${isDetailOpen ? (tableCollapsed ? 'w-0 opacity-0 pointer-events-none p-0 border-0' : 'flex-1') : 'flex-1'}`}>
       {isDetailOpen && (
         <div className="flex items-center px-4 py-3 border-b border-outline shrink-0">
           <span className="text-base font-medium text-text-primary">Authorization Table</span>
@@ -1003,11 +1199,20 @@ export default function PriorAuthTracker2({
 
       {!isDetailOpen && (
       <>
+      {hasAgentDashboard(version) && (
+        <div className="flex items-center px-4 pt-3">
+          <AgentViewSwitch view="table" onChange={(next) => next === 'agents' && setDashboardView({ kind: 'home' })} />
+        </div>
+      )}
+      {agent.enabled && <AgentTrackerHeader records={baseFilteredRecords} />}
+
       {/* Scorecards */}
-      <div className="flex gap-3 items-start pt-8 pb-4 px-4">
+      {!agentOn && (
+      <div className={`flex gap-3 items-start pb-4 px-4 ${agent.enabled ? 'pt-4' : 'pt-8'}`}>
         {([
-          { key: 'needs-auth' as const, label: 'Needs Authorization', count: needsAuth, sub: 'Missing Authorizations' },
-          { key: 'expiring-soon' as const, label: 'Expiring Soon', count: expiringSoon, sub: '<7 days or <2 visits' },
+          { key: 'needs-auth' as const, label: 'Needs Authorization', count: needsAuth, sub: 'Not yet requested' },
+          { key: 'auth-requested' as const, label: 'Auth Requested', count: authRequested, sub: 'Awaiting payer decision' },
+          { key: 'expiring-soon' as const, label: 'Expiring Soon', count: expiringSoon, sub: `≤${EXPIRING_WITHIN_DAYS} days or ≤${LOW_VISITS_REMAINING} visits left` },
           { key: 'expired' as const, label: 'Expired', count: expired, sub: 'Needs Authorization' },
         ]).map((card) => (
           <button
@@ -1025,6 +1230,7 @@ export default function PriorAuthTracker2({
           </button>
         ))}
       </div>
+      )}
 
       {/* Tab Bar / Top Header */}
       <div className="flex items-center justify-between border-b border-outline px-3 pr-4">
@@ -1347,9 +1553,41 @@ export default function PriorAuthTracker2({
                 {TABLE_COLUMNS.map((col) => (
                   <th
                     key={col.key}
+                    aria-sort={
+                      col.key === 'state' && orderBy === 'stateDate'
+                        ? orderDir === 'asc' ? 'ascending' : 'descending'
+                        : undefined
+                    }
                     className={`bg-surface-variant border-b border-outline ${col.width} h-9 px-4 py-2 text-left text-sm font-medium text-text-primary whitespace-nowrap`}
                   >
-                    {col.label}
+                    {col.key === 'state' ? (
+                      <button
+                        type="button"
+                        title="Sort by the date each record entered its state"
+                        onClick={() => {
+                          if (orderBy === 'stateDate') {
+                            setOrderDir(orderDir === 'asc' ? 'desc' : 'asc');
+                          } else {
+                            setOrderBy('stateDate');
+                            setOrderDir('desc');
+                          }
+                        }}
+                        className="-mx-1 inline-flex items-center gap-1 rounded px-1 hover:bg-black/5"
+                      >
+                        {col.label}
+                        {orderBy === 'stateDate' ? (
+                          orderDir === 'asc' ? (
+                            <ChevronUp className="h-3.5 w-3.5 text-primary" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5 text-primary" />
+                          )
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 text-text-secondary/50" />
+                        )}
+                      </button>
+                    ) : (
+                      col.label
+                    )}
                   </th>
                 ))}
                 {visibleColumns.has('assignee') && (
@@ -1394,6 +1632,7 @@ export default function PriorAuthTracker2({
                   return (
                     <tr
                       key={record.id}
+                      data-tour={agentOn ? `agent-row-${record.id}` : undefined}
                       ref={isSelected ? (el) => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) : undefined}
                       onClick={() => setSelectedRecordId((prev) => prev === record.id ? null : record.id)}
                       className={`bg-white border-b border-outline h-12 hover:bg-[#f0f4ff] transition-colors cursor-pointer ${isSelected ? 'bg-[#f0f4ff]!' : ''}`}
@@ -1428,6 +1667,12 @@ export default function PriorAuthTracker2({
                           )}
                         </div>
                       </td>
+
+                      {agentOn && (
+                      <td className="px-4 py-2 w-[250px]">
+                        <AgentStatusCell recordId={record.id} />
+                      </td>
+                      )}
 
                       {/* Payer */}
                       {visibleColumns.has('payer') && (
@@ -1483,7 +1728,7 @@ export default function PriorAuthTracker2({
 
                       {visibleColumns.has('state') && (
                       <td className="px-4 py-2 w-[107px]">
-                        <StateChip state={record.state} />
+                        <StateChip state={record.state} since={stateSinceFor(record)} />
                       </td>
                       )}
                       {visibleColumns.has('status') && (

@@ -18,9 +18,18 @@ import AuthDetailPanel from './components/AuthDetailPanel';
 import PriorAuthTracker2 from './components/PriorAuthTracker2';
 import TasksPage from './components/TasksPage';
 import { mockAuthRecords } from './data';
+import { withDerivedStatus } from './lifecycle';
 import type { AuthRecord, AuthState, TimelineEntry } from './types';
 import { migrateAuthState } from './types';
 import { INITIAL_TASKS, tasksFromAuthAssignment, type TaskRow } from './tasks';
+import { AGENT_TASK_EVENT, useAgent } from './agent/agentStore';
+import { CommButton, CommPanel } from './agent/CommBar';
+import AthelasPanel from './components/AthelasPanel';
+import AgentSetupModal from './agent/AgentSetupModal';
+import AgentTutorial from './agent/AgentTutorial';
+import AgentToasts from './agent/AgentToasts';
+
+const TRACKER_PAGE = 'Prior Auth Tracker 2';
 
 const PatientChartPage = lazy(async () => {
   const { PatientChartPage: Page } = await import('@visit-note/patient-chart');
@@ -122,6 +131,8 @@ function loadStoredOrderAuthRecords(): AuthRecord[] {
     return Array.isArray(parsed)
       ? (parsed as AuthRecord[]).map((record) => ({
           ...record,
+          // Every prototype patient shares one synthetic birth date; rows saved before it changed catch up here.
+          patient: { ...record.patient, dob: '01/14/1986' },
           state: migrateAuthState(record.state),
           tags: tagsForOrderAuth(record),
           serviceUnitsCompleted: (record.serviceUnitsCompleted ?? 0) + (record.serviceUnitsScheduled ?? 0),
@@ -220,7 +231,8 @@ type OrderAuthorizationEventDetail = {
 };
 
 export default function App() {
-  const [records, setRecords] = useState<AuthRecord[]>(mockAuthRecords);
+  const [storedRecords, setRecords] = useState<AuthRecord[]>(mockAuthRecords);
+  const records = useMemo(() => storedRecords.map(withDerivedStatus), [storedRecords]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [expandedPatients, setExpandedPatients] = useState<Set<string>>(new Set());
   const [activeTab, setActiveTab] = useState<'pre-certs' | 'referrals'>('pre-certs');
@@ -272,6 +284,35 @@ export default function App() {
     if (created.length === 0) return;
     setTasks((current) => [...created, ...current]);
   }, []);
+
+  const agent = useAgent();
+  const [aiOpen, setAiOpen] = useState(false);
+  // Opening the inbox from anywhere (a toast, a source link) takes the right side from the assistant.
+  const showAi = aiOpen && !(agent.enabled && agent.state.comm.open);
+  const agentFocus = agent.state.focus;
+  const tutorialOnTracker = agent.enabled && agent.state.tutorial.active && agent.state.tutorial.step >= 2;
+
+  // Tasks the agent sends to providers land in the same Tasks list as everyone else's.
+  useEffect(() => {
+    function addAgentTask(event: Event) {
+      const task = (event as CustomEvent<TaskRow>).detail;
+      if (!task?.id) return;
+      setTasks((current) => (current.some((entry) => entry.id === task.id) ? current : [task, ...current]));
+    }
+    window.addEventListener(AGENT_TASK_EVENT, addAgentTask);
+    return () => window.removeEventListener(AGENT_TASK_EVENT, addAgentTask);
+  }, []);
+
+  // "Open authorization" links and the tour both need the tracker on screen. Each new request
+  // switches pages once, so the authorizer can still navigate away afterwards.
+  const trackerRequest: object | string | null = agent.enabled
+    ? agentFocus ?? (tutorialOnTracker ? 'tour' : null)
+    : null;
+  const [seenTrackerRequest, setSeenTrackerRequest] = useState<object | string | null>(null);
+  if (trackerRequest !== seenTrackerRequest) {
+    setSeenTrackerRequest(trackerRequest);
+    if (trackerRequest) setActivePage(TRACKER_PAGE);
+  }
 
   const handleOrderAuthRecordUpdate = useCallback((record: AuthRecord) => {
     if (!record.orderSource) return;
@@ -660,6 +701,13 @@ export default function App() {
           detailHeaderInfo={activePage === 'Prior Auth Tracker 2' ? detailHeaderInfo : null}
           onNavigateRecord={(dir) => navigateRecordRef.current?.(dir)}
           onBackToTable={() => clearSelectionRef.current?.()}
+          actions={agent.enabled ? <CommButton onOpen={() => setAiOpen(false)} /> : null}
+          aiOpen={showAi}
+          onToggleAi={() => {
+            // The inbox and the assistant share the right side, so opening one closes the other.
+            if (agent.state.comm.open) agent.actions.closeComm();
+            setAiOpen(!showAi);
+          }}
         />
         <div className="flex flex-1 min-h-0 pr-2 pb-2">
           {activePage === 'Patients' ? (
@@ -712,6 +760,8 @@ export default function App() {
             </Suspense>
           ) : activePage === 'Prior Auth Tracker 2' ? (
             <PriorAuthTracker2
+              // Turning the agent on or replaying the tour starts the table from clean records.
+              key={agent.on ? `agent-${agent.state.epoch}` : 'standard'}
               orderAuthRecords={orderAuthRecords}
               onAuthorizationAssigned={addAuthAssignmentTasks}
               onOrderAuthRecordUpdate={handleOrderAuthRecordUpdate}
@@ -791,8 +841,18 @@ export default function App() {
           )}
           </>
           )}
+          {agent.enabled && agent.state.comm.open && <CommPanel />}
+          {showAi && <AthelasPanel />}
         </div>
       </div>
+
+      {agent.enabled && (
+        <>
+          <AgentSetupModal />
+          <AgentTutorial />
+          <AgentToasts />
+        </>
+      )}
 
       <CreateAuthDrawer
         open={createDrawerOpen}

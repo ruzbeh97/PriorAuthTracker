@@ -2,8 +2,8 @@ import type { AppointmentDetails, PatientDetails, VisitRow } from "../types/prot
 
 export const baselinePatient: PatientDetails = {
   name: "Harry Potter",
-  age: 36,
-  dateOfBirth: "Jan 1, 1980",
+  age: 40,
+  dateOfBirth: "Jan 14, 1986",
   phone: "123-456-7890",
   mrn: "1234567",
   gender: "Male",

@@ -1,18 +1,49 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 
-export const PROTOTYPE_VERSIONS = ['P00', 'P0', 'P1'] as const;
+// "Agent" starts as a copy of P1: every check in the app is `=== 'P00'`, so it takes the P1 path.
+// "Agent 2" is a duplicate of Agent, so the two can change separately later.
+// "Agent 3" is Agent 2 with the agents dashboard as the main page.
+// "Shopping Cart" is a duplicate of P1.
+export const PROTOTYPE_VERSIONS = ['P00', 'P0', 'P1', 'Shopping Cart', 'Agent', 'Agent 2', 'Agent 3'] as const;
 
 export type PrototypeVersion = (typeof PROTOTYPE_VERSIONS)[number];
 
+// The patient-chart package reads this key and event, and only knows P00 / P0 / P1.
+// It always receives a version it understands. The Agent versions and Shopping Cart are published to it as P1.
 const STORAGE_KEY = 'prior-auth:prototype-version';
 const EDITION_EVENT = 'prior-auth:prototype-version';
+// The version the user actually picked, so Agent survives a reload.
+const SELECTED_KEY = 'prior-auth:prototype-version-selected';
+
+/** True for the agent prototypes. */
+export function isAgentEdition(version: PrototypeVersion): version is 'Agent' | 'Agent 2' | 'Agent 3' {
+  return version === 'Agent' || version === 'Agent 2' || version === 'Agent 3';
+}
+
+/** Agent 2 and later open a request on its own page, show the agent's browser, and offer agent levels. */
+export function hasAgentCasePage(version: PrototypeVersion): boolean {
+  return version === 'Agent 2' || version === 'Agent 3';
+}
+
+/** Agent 3 opens on the agents dashboard, with the authorization table one click away. */
+export function hasAgentDashboard(version: PrototypeVersion): boolean {
+  return version === 'Agent 3';
+}
+
+/** The edition the chart package should render for a tracker version. */
+function chartEditionFor(version: PrototypeVersion): 'P00' | 'P0' | 'P1' {
+  if (version === 'P00' || version === 'P0' || version === 'P1') return version;
+  return 'P1';
+}
 
 function loadVersion(): PrototypeVersion {
   try {
+    const selected = window.localStorage.getItem(SELECTED_KEY);
+    if (PROTOTYPE_VERSIONS.includes(selected as PrototypeVersion)) return selected as PrototypeVersion;
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    return PROTOTYPE_VERSIONS.includes(stored as PrototypeVersion) ? (stored as PrototypeVersion) : 'P00';
+    return PROTOTYPE_VERSIONS.includes(stored as PrototypeVersion) ? (stored as PrototypeVersion) : 'Agent';
   } catch {
-    return 'P00';
+    return 'Agent';
   }
 }
 
@@ -26,12 +57,14 @@ export function PrototypeVersionProvider({ children }: { children: ReactNode }) 
 
   const setVersion = (next: PrototypeVersion) => {
     setVersionState(next);
+    const chartEdition = chartEditionFor(next);
     try {
-      window.localStorage.setItem(STORAGE_KEY, next);
+      window.localStorage.setItem(SELECTED_KEY, next);
+      window.localStorage.setItem(STORAGE_KEY, chartEdition);
     } catch {
       // Storage can be unavailable in private browsing; the choice still holds for this session.
     }
-    window.dispatchEvent(new CustomEvent(EDITION_EVENT, { detail: next }));
+    window.dispatchEvent(new CustomEvent(EDITION_EVENT, { detail: chartEdition }));
   };
 
   return (

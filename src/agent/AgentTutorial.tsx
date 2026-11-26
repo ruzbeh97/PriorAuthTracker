@@ -1,0 +1,620 @@
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowUpRight, Check, MousePointerClick } from 'lucide-react';
+import { hasAgentDashboard, usePrototypeVersion } from '../prototypeVersion';
+import { useAgent, type AgentActions } from './agentStore';
+import { firstName, portalById } from './scripts';
+import type { AgentState } from './types';
+import { AgentMark, Spinner } from './ui';
+
+/** The scripted request the tour follows from draft to patient text. */
+const DEMO_RECORD = 'cpt-2';
+const FIRST_TOUR_STEP = 2;
+const LAST_STEP = 11;
+const TOUR_LENGTH = LAST_STEP - FIRST_TOUR_STEP;
+const POPOVER_WIDTH = 320;
+const GAP = 14;
+const PAD = 6;
+
+interface Box {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+type Placement = 'top' | 'bottom' | 'left' | 'right';
+
+interface Coach {
+  label: string;
+  title: string;
+  body: string;
+  /** Element the step is about. It gets the ring and, when dimmed, stays clickable. */
+  target: string;
+  /** Element the popover sits beside, when that is not the target itself. */
+  anchor?: string;
+  placement: Placement;
+  dim: boolean;
+  /** What to click. Steps without one move on with a Next button. */
+  action?: string;
+  /** Shown with a spinner while the step waits on the agent. */
+  waiting?: string;
+  next?: () => void;
+  /** Gets the tour back on track when the target is not on screen. */
+  recover?: { label: string; run: () => void };
+}
+
+function tour(selector: string): string {
+  return `[data-tour="${selector}"]`;
+}
+
+function sameBox(a: Box | null, b: Box | null): boolean {
+  if (!a || !b) return a === b;
+  return a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height;
+}
+
+/** Follows an element's position on screen, since tables scroll and panels slide in. */
+function useBox(selector: string | null): Box | null {
+  const [found, setFound] = useState<{ selector: string; box: Box | null } | null>(null);
+
+  useEffect(() => {
+    if (!selector) return;
+    let frame = 0;
+    let scrolled = false;
+    const measure = () => {
+      const element = document.querySelector(selector);
+      const rect = element?.getBoundingClientRect();
+      const visible = !!rect && rect.width > 0 && rect.height > 0;
+      if (element && visible && !scrolled) {
+        scrolled = true;
+        const offscreen = rect.bottom > window.innerHeight || rect.top < 0;
+        if (offscreen) element.scrollIntoView({ block: 'center' });
+      }
+      const box = visible ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height } : null;
+      setFound((current) =>
+        current && current.selector === selector && sameBox(current.box, box) ? current : { selector, box },
+      );
+      frame = window.requestAnimationFrame(measure);
+    };
+    frame = window.requestAnimationFrame(measure);
+    return () => window.cancelAnimationFrame(frame);
+  }, [selector]);
+
+  return found && found.selector === selector ? found.box : null;
+}
+
+/** True once `value` has held for `delay`, so a panel that is still opening is not reported missing. */
+function useHeld(value: boolean, delay: number): boolean {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!value) return;
+    const handle = window.setTimeout(() => setHeld(true), delay);
+    return () => {
+      window.clearTimeout(handle);
+      setHeld(false);
+    };
+  }, [value, delay]);
+  return value && held;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function popoverStyle(box: Box, preferred: Placement): CSSProperties {
+  const viewportWidth = window.innerWidth;
+  const viewportHeight = window.innerHeight;
+  const fits: Record<Placement, boolean> = {
+    left: box.left - GAP - POPOVER_WIDTH >= 8,
+    right: box.left + box.width + GAP + POPOVER_WIDTH <= viewportWidth - 8,
+    bottom: box.top + box.height + GAP + 230 <= viewportHeight,
+    top: box.top - GAP - 230 >= 0,
+  };
+  const order: Placement[] = [preferred, 'left', 'right', 'bottom', 'top'];
+  const placement = order.find((option) => fits[option]) ?? preferred;
+  const centeredLeft = clamp(box.left + box.width / 2 - POPOVER_WIDTH / 2, 8, viewportWidth - POPOVER_WIDTH - 8);
+  const centeredTop = clamp(box.top + box.height / 2, 150, Math.max(150, viewportHeight - 150));
+
+  switch (placement) {
+    case 'bottom':
+      return { top: box.top + box.height + GAP, left: centeredLeft };
+    case 'top':
+      return { bottom: viewportHeight - box.top + GAP, left: centeredLeft };
+    case 'left':
+      return { top: centeredTop, right: viewportWidth - box.left + GAP, transform: 'translateY(-50%)' };
+    default:
+      return { top: centeredTop, left: box.left + box.width + GAP, transform: 'translateY(-50%)' };
+  }
+}
+
+const PRIMARY_BUTTON =
+  'inline-flex h-8 items-center justify-center rounded-full bg-primary px-4 text-sm font-medium text-white transition-colors hover:bg-primary-hover';
+const SECONDARY_BUTTON =
+  'inline-flex h-8 items-center justify-center rounded-full border border-outline bg-white px-4 text-sm font-medium text-text-primary transition-colors hover:bg-surface-variant';
+
+function Spotlight({ box, dim }: { box: Box; dim: boolean }) {
+  const top = Math.max(0, box.top - PAD);
+  const left = Math.max(0, box.left - PAD);
+  const bottom = box.top + box.height + PAD;
+  const right = box.left + box.width + PAD;
+  const shade = 'fixed z-[10020] bg-black/45';
+
+  return (
+    <>
+      {dim && (
+        <>
+          {/* Four panels leave the target uncovered, so it can be clicked while everything else waits. */}
+          <div className={shade} style={{ top: 0, left: 0, right: 0, height: top }} />
+          <div className={shade} style={{ top: bottom, left: 0, right: 0, bottom: 0 }} />
+          <div className={shade} style={{ top, left: 0, width: left, height: bottom - top }} />
+          <div className={shade} style={{ top, left: right, right: 0, height: bottom - top }} />
+        </>
+      )}
+      <div
+        className="pointer-events-none fixed z-[10021] rounded-lg ring-2 ring-primary shadow-[0_0_0_5px_rgba(17,50,238,0.22)]"
+        style={{ top, left, width: right - left, height: bottom - top }}
+      />
+    </>
+  );
+}
+
+function CoachPopover({
+  coach,
+  style,
+  onSkip,
+  missing,
+}: {
+  coach: Coach;
+  style: CSSProperties;
+  onSkip: () => void;
+  missing: boolean;
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-label={coach.title}
+      className="fixed z-[10030] flex flex-col gap-2 rounded-xl bg-white p-4 shadow-[0px_12px_36px_rgba(0,0,0,0.28)]"
+      style={{ width: POPOVER_WIDTH, ...style }}
+    >
+      <div className="flex items-center gap-2">
+        <AgentMark size={18} />
+        <span className="text-xs text-text-secondary">{coach.label}</span>
+      </div>
+      <h3 className="text-sm font-medium leading-5 text-text-primary">{coach.title}</h3>
+      <p className="text-[13px] leading-5 text-text-secondary">{coach.body}</p>
+
+      {missing && coach.recover ? (
+        <div>
+          <button type="button" onClick={coach.recover.run} className={PRIMARY_BUTTON}>
+            {coach.recover.label}
+          </button>
+        </div>
+      ) : (
+        <>
+          {coach.action && (
+            <p className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-primary">
+              <MousePointerClick className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+              {coach.action}
+            </p>
+          )}
+          {coach.waiting && (
+            <p className="flex items-center gap-2 text-[13px] leading-5 text-text-primary">
+              <Spinner />
+              {coach.waiting}
+            </p>
+          )}
+        </>
+      )}
+
+      <div className="flex items-center justify-between pt-1">
+        <button
+          type="button"
+          onClick={onSkip}
+          className="text-xs font-medium text-text-secondary hover:text-text-primary hover:underline"
+        >
+          Skip tutorial
+        </button>
+        {coach.next && !missing && (
+          <button type="button" onClick={coach.next} className={PRIMARY_BUTTON}>
+            Next
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CenterCard({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-[10020] flex items-center justify-center bg-black/45 p-6">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        className="flex w-[460px] flex-col gap-4 rounded-2xl bg-white p-6 shadow-[0px_16px_48px_rgba(0,0,0,0.28)]"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function setupCoach(state: AgentState): Coach | null {
+  const step = Math.min(state.setupModal.step, 1);
+  const base = { label: `Setup · step ${step + 1} of 2`, anchor: tour('setup-modal'), placement: 'right', dim: false } as const;
+
+  if (step === 0) {
+    return state.setup.emailConnected
+      ? {
+          ...base,
+          title: 'Inbox connected',
+          body: 'Fax, voicemail, and patient texting are already part of Air, so there is nothing else to connect here.',
+          target: tour('setup-next'),
+          action: 'Click Continue',
+        }
+      : {
+          ...base,
+          title: 'Connect the inbox payers write to',
+          body: 'The agent reads payer notices from your clinic email. The address is filled in for this demo.',
+          target: tour('setup-email'),
+          action: 'Click Connect inbox',
+        };
+  }
+  if (step === 1) {
+    return state.setup.portals.length > 0
+      ? {
+          ...base,
+          title: 'Portals connected',
+          body: 'One Availity sign-in reaches Aetna, BCBS, and Humana, so there are fewer portals than payers. The agent submits a request only after you approve it.',
+          target: tour('setup-finish'),
+          action: 'Click Turn the agent on',
+        }
+      : {
+          ...base,
+          title: 'Sign in to your payer portals',
+          body: 'In real use you sign in to each portal once. For this demo, one click connects them all.',
+          target: tour('setup-demo'),
+          action: 'Click Use demo sign-ins for all',
+        };
+  }
+  return null;
+}
+
+/** `dashboard` is the Agent 3 main page, where the queue is a panel to read and not a filter to click. */
+function tourCoach(state: AgentState, actions: AgentActions, dashboard: boolean): Coach | null {
+  const { step } = state.tutorial;
+  const demo = state.cases[DEMO_RECORD];
+  if (!demo || step < FIRST_TOUR_STEP || step >= LAST_STEP) return null;
+
+  const patient = demo.snapshot.patientName;
+  const first = firstName(patient);
+  const payer = demo.snapshot.payerName;
+  const portal = portalById(demo.portalId);
+  const label = `Tour · step ${step - FIRST_TOUR_STEP + 1} of ${TOUR_LENGTH}`;
+  const next = () => actions.setTutorialStep(step + 1);
+  const reopen = { label: `Open ${first}'s request`, run: () => actions.focusRecord(DEMO_RECORD) };
+
+  switch (step) {
+    case 2:
+      if (dashboard) {
+        return {
+          label,
+          title: 'Two agents, and one pile for you',
+          body: "One agent drafts each request and the other watches for the payer's answer. Needs your decision is the only pile that waits on you.",
+          target: tour('agent-card-needs-you'),
+          placement: 'bottom',
+          dim: true,
+          next,
+        };
+      }
+      return {
+        label,
+        title: 'Your queue, sorted by whose move it is',
+        body: 'The agent works every request in this tracker. Needs your decision is the only pile that waits on you.',
+        target: tour('agent-card-needs-you'),
+        placement: 'bottom',
+        dim: true,
+        action: 'Click Needs your decision',
+      };
+    case 3:
+      return {
+        label,
+        title: 'Open a request the agent drafted',
+        body: `${patient}'s ${payer} request is ready for your review.`,
+        target: tour(`agent-row-${DEMO_RECORD}`),
+        placement: 'bottom',
+        dim: true,
+        action: `Click ${first}'s row`,
+        recover: dashboard ? reopen : { label: 'Show requests that need me', run: () => actions.setFilter('needs-you') },
+      };
+    case 4:
+      return {
+        label,
+        title: 'What the agent did',
+        body: `It read the chart, matched each ${payer} criterion to where it is documented, and built the packet. Nothing has been sent.`,
+        target: tour('agent-case'),
+        placement: 'left',
+        dim: true,
+        next,
+        recover: reopen,
+      };
+    case 5: {
+      const blocked = !state.setup.portals.includes(portal.id);
+      return {
+        label,
+        title: 'You decide when it goes out',
+        body: `Approving lets the agent sign in to ${portal.name}, fill in the form, and attach the packet.`,
+        target: tour('agent-approve'),
+        placement: 'left',
+        dim: true,
+        action: 'Click Approve and submit',
+        recover: blocked
+          ? {
+              label: `Connect ${portal.name} for me`,
+              run: () => actions.patchSetup({ portals: [...state.setup.portals, portal.id] }),
+            }
+          : reopen,
+      };
+    }
+    case 6:
+      return {
+        label,
+        title: 'The agent takes it from here',
+        body: demo.run?.paced || demo.recordings?.at(-1)?.paced
+          ? `Watch it fill out ${portal.name} in its browser. Then it checks the portal, your email, fax, and voicemail for the answer. A real payer takes days. This one takes a few seconds.`
+          : `It checks ${portal.name}, your email, fax, and voicemail for the answer. A real payer takes days. This one takes a few seconds.`,
+        target: tour('agent-case'),
+        placement: 'left',
+        dim: false,
+        waiting: demo.stage === 'awaiting_payer' ? `Waiting for ${payer} to reply` : `Submitting to ${portal.name}`,
+        recover: reopen,
+      };
+    case 7:
+      return {
+        label,
+        title: `${payer} replied by email`,
+        body: 'The agent read it and recorded the authorization number and dates on the record. The original is in your inbox, here in Air.',
+        target: tour(state.comm.open ? 'comm-tab-email' : 'comm-button'),
+        placement: state.comm.open ? 'left' : 'bottom',
+        dim: true,
+        action: state.comm.open ? 'Click Email' : 'Click Inbox',
+      };
+    case 8:
+      return {
+        label,
+        title: 'The original, with what the agent read',
+        body: 'Its reading sits above the payer’s own words, so you can check it. Faxes and voicemails open the same way, and you can read any of them yourself.',
+        target: tour('comm-panel'),
+        placement: 'left',
+        dim: true,
+        next,
+        recover: demo.sourceId
+          ? { label: 'Open the email', run: () => actions.openSource(demo.sourceId!) }
+          : undefined,
+      };
+    case 9:
+      return {
+        label,
+        title: 'Tell the patient',
+        body: `The agent drafted a text letting ${first} know the request was approved.`,
+        target: tour(state.comm.open ? 'comm-tab-sms' : 'comm-button'),
+        placement: state.comm.open ? 'left' : 'bottom',
+        dim: true,
+        action: state.comm.open ? 'Click Texts' : 'Click Inbox',
+      };
+    case 10:
+      return {
+        label,
+        title: 'Send it, or make it yours first',
+        body: 'The draft is in the box. Texts never include clinical detail.',
+        target: tour('comm-panel'),
+        placement: 'left',
+        dim: true,
+        action: 'Click the send button',
+        recover: { label: `Open the text to ${first}`, run: () => actions.openComm('sms', { threadId: patient }) },
+      };
+    default:
+      return null;
+  }
+}
+
+function CoachLayer({ coach, onSkip }: { coach: Coach; onSkip: () => void }) {
+  const targetBox = useBox(coach.target);
+  const anchorBox = useBox(coach.anchor ?? null);
+  const missing = useHeld(!targetBox, 600);
+  const placeBy = (coach.anchor ? anchorBox : null) ?? targetBox;
+
+  if (!targetBox && !missing) return null;
+
+  const style: CSSProperties = placeBy
+    ? popoverStyle(placeBy, coach.placement)
+    : { bottom: 24, left: '50%', transform: 'translateX(-50%)' };
+
+  return (
+    <>
+      {targetBox && <Spotlight box={targetBox} dim={coach.dim} />}
+      <CoachPopover coach={coach} style={style} onSkip={onSkip} missing={!targetBox} />
+    </>
+  );
+}
+
+const WELCOME_POINTS = [
+  'Builds each request from the chart and the payer’s criteria',
+  'Submits it in the payer portal once you approve',
+  'Watches the portal, email, fax, and voicemail for the answer, and shows you the original',
+  'Updates the tracker and drafts a text to the patient',
+];
+
+const NEXT_UP = [
+  { recordId: 'cpt-3', name: 'Nadia Frost', detail: 'Cigna denied it by voicemail. Decide whether to appeal.' },
+  { recordId: 'cpt-1', name: 'Rosa Delgado', detail: 'Aetna approved it by fax. The text to her is ready to send.' },
+  { recordId: 'cpt-5', name: 'Priya Raman', detail: 'Aetna asked for more by email. Her provider has a task.' },
+];
+
+/** First-run walkthrough: setup, then one request from draft to the text that tells the patient. */
+export default function AgentTutorial() {
+  const { state, actions } = useAgent();
+  const dashboard = hasAgentDashboard(usePrototypeVersion().version);
+  const { active, step } = state.tutorial;
+  const { setup, setupModal, comm, filter, openRecordId } = state;
+  const demo = state.cases[DEMO_RECORD];
+  const demoStage = demo?.stage;
+  const demoSource = demo?.sourceId;
+  const demoNotice = demo?.patientNotice;
+  const demoPatient = demo?.snapshot.patientName;
+
+  // Each step that asks for a click moves on when the app reaches the state that click produces.
+  useEffect(() => {
+    if (!active) return;
+    switch (step) {
+      case 1:
+        if (setupModal.open) return;
+        if (setup.complete) actions.setTutorialStep(FIRST_TOUR_STEP);
+        else actions.endTutorial();
+        return;
+      case 2:
+        if (filter === 'needs-you') actions.setTutorialStep(3);
+        return;
+      case 3:
+        if (openRecordId === DEMO_RECORD) actions.setTutorialStep(4);
+        return;
+      case 5:
+        if (demoStage && demoStage !== 'draft_ready') actions.setTutorialStep(6);
+        return;
+      case 6:
+        if (demoStage === 'approved') actions.setTutorialStep(7);
+        return;
+      case 7:
+        if (comm.open && comm.channel === 'email') {
+          if (demoSource) actions.openSource(demoSource);
+          actions.setTutorialStep(8);
+        }
+        return;
+      case 9:
+        if (comm.open && comm.channel === 'sms') {
+          if (demoPatient) actions.selectThread(demoPatient);
+          actions.setTutorialStep(10);
+        }
+        return;
+      case 10:
+        if (demoNotice && demoNotice !== 'drafted') actions.setTutorialStep(LAST_STEP);
+        return;
+      default:
+    }
+  }, [
+    active,
+    step,
+    actions,
+    setup.complete,
+    setupModal.open,
+    filter,
+    openRecordId,
+    comm.open,
+    comm.channel,
+    demoStage,
+    demoSource,
+    demoNotice,
+    demoPatient,
+  ]);
+
+  if (!active) return null;
+
+  if (step === 0) {
+    const ready = setup.complete;
+    return createPortal(
+      <CenterCard label="Meet your authorization agent">
+        <div className="flex items-center gap-3">
+          <AgentMark size={32} />
+          <h2 className="text-lg font-medium text-text-primary">Meet your authorization agent</h2>
+        </div>
+        <p className="text-sm leading-5 text-text-secondary">
+          It works the requests in this tracker, so you only step in to make decisions.
+        </p>
+        <ul className="flex flex-col gap-2">
+          {WELCOME_POINTS.map((point) => (
+            <li key={point} className="flex items-start gap-2.5">
+              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary text-white">
+                <Check className="h-3 w-3" strokeWidth={3} />
+              </span>
+              <span className="text-sm leading-5 text-text-primary">{point}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center gap-2 pt-1">
+          <button
+            type="button"
+            autoFocus
+            onClick={() => {
+              if (ready) {
+                actions.setTutorialStep(FIRST_TOUR_STEP);
+              } else {
+                actions.openSetup(0);
+                actions.setTutorialStep(1);
+              }
+            }}
+            className={`${PRIMARY_BUTTON} h-9 px-5`}
+          >
+            {ready ? 'Start the tour' : 'Set it up'}
+          </button>
+          <button type="button" onClick={actions.endTutorial} className={`${SECONDARY_BUTTON} h-9 px-5`}>
+            Not now
+          </button>
+        </div>
+        <p className="text-xs leading-4 text-text-secondary">
+          About two minutes. You can replay this from Help in the sidebar.
+        </p>
+      </CenterCard>,
+      document.body,
+    );
+  }
+
+  if (step >= LAST_STEP) {
+    return createPortal(
+      <CenterCard label="You are set">
+        <div className="flex items-center gap-3">
+          <AgentMark size={32} />
+          <h2 className="text-lg font-medium text-text-primary">That is one request, start to finish</h2>
+        </div>
+        <p className="text-sm leading-5 text-text-secondary">
+          When {demoPatient ? firstName(demoPatient) : 'the patient'} replies, you will get a prompt to move the request
+          to Ready To Schedule. Three more are waiting, each a different situation:
+        </p>
+        <ul className="flex flex-col gap-2">
+          {NEXT_UP.map((item) => (
+            <li key={item.recordId}>
+              <button
+                type="button"
+                onClick={() => {
+                  actions.endTutorial();
+                  actions.closeComm();
+                  actions.focusRecord(item.recordId);
+                }}
+                className="flex w-full items-start gap-2 rounded-lg border border-outline px-3 py-2 text-left transition-colors hover:border-primary/40 hover:bg-[#f6f7ff]"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium text-text-primary">{item.name}</span>
+                  <span className="block text-[13px] leading-5 text-text-secondary">{item.detail}</span>
+                </span>
+                <ArrowUpRight className="mt-0.5 h-4 w-4 shrink-0 text-primary" strokeWidth={2} />
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div>
+          <button type="button" autoFocus onClick={actions.endTutorial} className={`${PRIMARY_BUTTON} h-9 px-5`}>
+            Finish
+          </button>
+        </div>
+      </CenterCard>,
+      document.body,
+    );
+  }
+
+  const coach = step === 1 ? (setupModal.open ? setupCoach(state) : null) : tourCoach(state, actions, dashboard);
+  if (!coach) return null;
+
+  return createPortal(
+    <CoachLayer key={`${step}:${coach.target}`} coach={coach} onSkip={actions.endTutorial} />,
+    document.body,
+  );
+}

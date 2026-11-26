@@ -1,0 +1,469 @@
+import { watchPhrase } from '../agent/agentStore';
+import { firstName, portalById } from '../agent/scripts';
+import type { AgentCase, AgentEvent, AgentLevel, AgentSetup, AgentStage, AgentTeam } from '../agent/types';
+
+/** The two agents, keyed the same way as their settings. */
+export type AgentId = keyof AgentTeam;
+
+/** Who did something on a request: one of the agents, the authorizer, or someone outside the team. */
+export type Actor = AgentId | 'you' | 'others';
+
+export interface AgentProfile {
+  id: AgentId;
+  name: string;
+  number: 1 | 2;
+  variant: 'water' | 'flame';
+  role: string;
+}
+
+export const AGENTS: Record<AgentId, AgentProfile> = {
+  drafting: {
+    id: 'drafting',
+    name: 'Drafting agent',
+    number: 1,
+    variant: 'water',
+    role: 'Matches payer criteria to the chart and builds the request and packet for you to approve.',
+  },
+  response: {
+    id: 'response',
+    name: 'Payer response agent',
+    number: 2,
+    variant: 'flame',
+    role: "Waits for the payer's decision after a request is submitted, reads it, and updates the tracker.",
+  },
+};
+
+export const AGENT_IDS: AgentId[] = ['drafting', 'response'];
+
+export const ACTOR_LABEL: Record<Actor, string> = {
+  drafting: AGENTS.drafting.name,
+  response: AGENTS.response.name,
+  you: 'You',
+  others: 'Provider or patient',
+};
+
+/** Whose move a stage is. */
+export type Turn = 'agent' | 'you' | 'others' | 'done' | 'watch';
+
+export interface StageInfo {
+  stage: AgentStage;
+  /** The agent that holds a request while it is in this stage. */
+  agent: AgentId;
+  turn: Turn;
+  label: string;
+  short: string;
+}
+
+/** Every stage in the order a request moves through them. The first five belong to the drafting agent. */
+export const STAGES: StageInfo[] = [
+  { stage: 'assembling', agent: 'drafting', turn: 'agent', label: 'Building the packet', short: 'Building' },
+  { stage: 'needs_info', agent: 'drafting', turn: 'others', label: 'Waiting on a provider', short: 'Waiting on provider' },
+  { stage: 'draft_ready', agent: 'drafting', turn: 'you', label: 'Ready for your review', short: 'Ready for review' },
+  { stage: 'submitting', agent: 'drafting', turn: 'agent', label: 'Submitting in the portal', short: 'Submitting' },
+  { stage: 'blocked', agent: 'drafting', turn: 'you', label: 'Stopped, needs you', short: 'Stopped' },
+  { stage: 'awaiting_payer', agent: 'response', turn: 'agent', label: 'Watching for the decision', short: 'Waiting on payer' },
+  { stage: 'confirm_update', agent: 'response', turn: 'you', label: 'Approved, needs your confirmation', short: 'Confirm update' },
+  { stage: 'denied', agent: 'response', turn: 'you', label: 'Denied, needs your call', short: 'Denied' },
+  { stage: 'p2p_requested', agent: 'response', turn: 'others', label: 'Peer-to-peer requested', short: 'Peer-to-peer' },
+  { stage: 'approved', agent: 'response', turn: 'done', label: 'Approved and recorded', short: 'Approved' },
+  { stage: 'monitoring', agent: 'response', turn: 'watch', label: 'Watching utilization and end dates', short: 'Watching' },
+];
+
+const STAGE_INFO = Object.fromEntries(STAGES.map((info) => [info.stage, info])) as Record<AgentStage, StageInfo>;
+
+export function stageInfo(stage: AgentStage): StageInfo {
+  return STAGE_INFO[stage];
+}
+
+export function stagesOf(agent: AgentId): StageInfo[] {
+  return STAGES.filter((info) => info.agent === agent);
+}
+
+export interface Phase {
+  id: 'build' | 'review' | 'submit' | 'payer' | 'done';
+  /** Matches the progress track on a request's page. */
+  label: string;
+  /** Who moves a request through this phase. */
+  owner: AgentId | 'you';
+  /** The agent whose page lists the phase's requests. */
+  agent: AgentId;
+  stages: AgentStage[];
+}
+
+export const PHASES: Phase[] = [
+  { id: 'build', label: 'Build', owner: 'drafting', agent: 'drafting', stages: ['assembling', 'needs_info'] },
+  { id: 'review', label: 'Review', owner: 'you', agent: 'drafting', stages: ['draft_ready'] },
+  { id: 'submit', label: 'Submit', owner: 'drafting', agent: 'drafting', stages: ['submitting', 'blocked'] },
+  {
+    id: 'payer',
+    label: 'Payer',
+    owner: 'response',
+    agent: 'response',
+    stages: ['awaiting_payer', 'confirm_update', 'denied', 'p2p_requested'],
+  },
+  { id: 'done', label: 'Done', owner: 'response', agent: 'response', stages: ['approved'] },
+];
+
+/** Where a stage sits on the five-step track. Watched authorizations are past the end of it. */
+export function phaseIndex(stage: AgentStage): number {
+  const index = PHASES.findIndex((phase) => phase.stages.includes(stage));
+  return index === -1 ? PHASES.length - 1 : index;
+}
+
+/** What the main page is showing. Kept by the tracker so a request's Back button returns to the same place. */
+export type DashboardView =
+  | { kind: 'home' }
+  | {
+      kind: 'agent';
+      agent: AgentId;
+      /** Stages the request list is narrowed to. */
+      stages: AgentStage[] | null;
+      /** Request whose progress is open beside the list. */
+      selected: string | null;
+      tab: 'requests' | 'activity';
+    }
+  | { kind: 'table' };
+
+export type StageCounts = Record<AgentStage, number>;
+
+export function countByStage(cases: AgentCase[]): StageCounts {
+  const counts = Object.fromEntries(STAGES.map((info) => [info.stage, 0])) as StageCounts;
+  for (const agentCase of cases) counts[agentCase.stage] += 1;
+  return counts;
+}
+
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** One line under a pipeline step: what is happening inside it. */
+export function phaseNote(phase: Phase, counts: StageCounts): string {
+  const notes: string[] = [];
+  switch (phase.id) {
+    case 'build':
+      if (counts.assembling > 0) notes.push(`${counts.assembling} building now`);
+      if (counts.needs_info > 0) notes.push(`${counts.needs_info} waiting on a provider`);
+      return notes.join(' · ') || 'Nothing being built';
+    case 'review':
+      return counts.draft_ready > 0 ? 'Waiting for your approval' : 'No drafts waiting';
+    case 'submit':
+      if (counts.submitting > 0) notes.push(`${counts.submitting} in the portal now`);
+      if (counts.blocked > 0) notes.push(`${counts.blocked} stopped for you`);
+      return notes.join(' · ') || 'Nothing going out';
+    case 'payer': {
+      const yours = counts.denied + counts.confirm_update;
+      if (counts.awaiting_payer > 0) notes.push(`${counts.awaiting_payer} awaiting a decision`);
+      if (yours > 0) notes.push(`${yours} for you`);
+      if (counts.p2p_requested > 0) notes.push(`${counts.p2p_requested} peer-to-peer`);
+      return notes.join(' · ') || 'Nothing with payers';
+    }
+    default:
+      return 'Approved and recorded';
+  }
+}
+
+const TURN_ORDER: Record<Turn, number> = { you: 0, agent: 1, others: 2, done: 3, watch: 4 };
+
+/** Requests an agent holds, with the ones waiting on the authorizer first and the newest first within each group. */
+export function casesOf(cases: AgentCase[], agent: AgentId): AgentCase[] {
+  return cases
+    .filter((agentCase) => stageInfo(agentCase.stage).agent === agent)
+    .sort(
+      (a, b) =>
+        TURN_ORDER[stageInfo(a.stage).turn] - TURN_ORDER[stageInfo(b.stage).turn] ||
+        Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+    );
+}
+
+const URGENCY: Partial<Record<AgentStage, number>> = { blocked: 0, denied: 1, confirm_update: 2, draft_ready: 3 };
+
+/** Requests waiting on the authorizer: stopped submissions and denials first, then approvals to confirm, then drafts. */
+export function needsYou(cases: AgentCase[]): AgentCase[] {
+  return cases
+    .filter((agentCase) => stageInfo(agentCase.stage).turn === 'you')
+    .sort(
+      (a, b) =>
+        (URGENCY[a.stage] ?? 9) - (URGENCY[b.stage] ?? 9) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+    );
+}
+
+export function waitingOnOthers(cases: AgentCase[]): AgentCase[] {
+  return cases
+    .filter((agentCase) => stageInfo(agentCase.stage).turn === 'others')
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+}
+
+/** Requests an agent is moving right now, which is what the dashboard shows live. */
+export function liveWork(cases: AgentCase[], agent: AgentId): AgentCase[] {
+  return cases.filter((agentCase) =>
+    agent === 'drafting'
+      ? agentCase.stage === 'assembling' || agentCase.stage === 'submitting'
+      : agentCase.stage === 'awaiting_payer' && agentCase.live,
+  );
+}
+
+function draftingStatus(cases: AgentCase[], setup: AgentSetup): string {
+  const at = (stage: AgentStage) => cases.filter((agentCase) => agentCase.stage === stage);
+  const submitting = at('submitting');
+  const assembling = at('assembling');
+  const blocked = at('blocked');
+  const drafts = at('draft_ready');
+  const waiting = at('needs_info');
+  const lines: string[] = [];
+
+  if (submitting.length > 0) {
+    const [first] = submitting;
+    lines.push(`I'm submitting ${first.snapshot.patientName}'s request in ${portalById(first.portalId).name}.`);
+  }
+  if (assembling.length > 0) {
+    const [first] = assembling;
+    lines.push(
+      `I'm building ${first.snapshot.patientName}'s ${first.round === 'appeal' ? 'appeal' : 'packet'} from the chart.`,
+    );
+  }
+  if (blocked.length > 0) {
+    lines.push(
+      blocked.length === 1
+        ? `I stopped ${blocked[0].snapshot.patientName}'s submission and need you to step in.`
+        : `I stopped ${blocked.length} submissions and need you to step in.`,
+    );
+  }
+  if (drafts.length > 0) {
+    lines.push(
+      drafts.length === 1
+        ? `${drafts[0].snapshot.patientName}'s draft is ready for your review.`
+        : `${drafts.length} drafts are ready for your review.`,
+    );
+  }
+  if (waiting.length > 0) {
+    const [first] = waiting;
+    lines.push(
+      waiting.length === 1
+        ? `I'm waiting on ${first.task?.assignedTo ?? first.snapshot.provider} for ${first.snapshot.patientName}'s documentation.`
+        : `I'm waiting on providers for ${waiting.length} requests.`,
+    );
+  }
+  if (lines.length > 0) return lines.slice(0, 2).join(' ');
+  const trigger =
+    setup.agents.drafting.startWhen === 'order_signed' ? 'an order is signed' : 'a request moves to Needs Authorization';
+  return `I'm caught up. I start the next draft when ${trigger}.`;
+}
+
+function responseStatus(cases: AgentCase[], setup: AgentSetup): string {
+  const at = (stage: AgentStage) => cases.filter((agentCase) => agentCase.stage === stage);
+  const confirm = at('confirm_update');
+  const denied = at('denied');
+  const awaiting = at('awaiting_payer');
+  const peer = at('p2p_requested');
+  const watched = at('monitoring');
+  const lines: string[] = [];
+
+  if (confirm.length > 0) {
+    const { payerName, patientName } = confirm[0].snapshot;
+    lines.push(
+      confirm.length === 1
+        ? `${payerName} approved ${patientName}. Check what I read and I'll record it.`
+        : `${confirm.length} approvals are waiting for you to confirm.`,
+    );
+  }
+  if (denied.length > 0) {
+    const { payerName, patientName } = denied[0].snapshot;
+    lines.push(
+      denied.length === 1
+        ? `${payerName} didn't approve ${patientName}'s request. It needs your call.`
+        : `${denied.length} denials need your call.`,
+    );
+  }
+  if (awaiting.length > 0) {
+    lines.push(
+      `I'm watching ${plural(awaiting.length, 'request')} for a decision in ${watchPhrase(setup, 'the payer portals')}.`,
+    );
+  }
+  if (peer.length > 0) {
+    lines.push(
+      peer.length === 1
+        ? `${peer[0].snapshot.provider} has the peer-to-peer call for ${peer[0].snapshot.patientName}.`
+        : `${peer.length} peer-to-peer reviews are with providers.`,
+    );
+  }
+  if (lines.length > 0) return lines.slice(0, 2).join(' ');
+  return watched.length > 0
+    ? `Nothing is out with payers. I'm watching utilization on ${plural(watched.length, 'active authorization')}.`
+    : 'Nothing is out with payers right now.';
+}
+
+/** What an agent would say if asked how things are going, built from the requests it holds. */
+export function statusLine(agent: AgentId, cases: AgentCase[], setup: AgentSetup): string {
+  return agent === 'drafting' ? draftingStatus(cases, setup) : responseStatus(cases, setup);
+}
+
+/** What has to happen before a request moves again, and who does it. */
+export function nextStep(agentCase: AgentCase, setup: AgentSetup, level: AgentLevel): string {
+  const { snapshot } = agentCase;
+  const portal = portalById(agentCase.portalId).name;
+  switch (agentCase.stage) {
+    case 'assembling':
+      return `Next, the ${agentCase.round === 'appeal' ? 'appeal' : 'draft'} comes to you for review.`;
+    case 'needs_info':
+      return `Next, ${agentCase.task?.assignedTo ?? snapshot.provider} adds the documentation and the drafting agent rebuilds the packet.`;
+    case 'draft_ready':
+      return level === 1
+        ? `Next, you submit it in ${portal} and mark it submitted.`
+        : `Next, you approve it and the drafting agent submits it in ${portal}.`;
+    case 'submitting':
+      return 'Next, the payer response agent takes over and watches for the decision.';
+    case 'blocked':
+      return agentCase.issue?.kind === 'clinical_question'
+        ? `Next, you or ${snapshot.provider} give the ${agentCase.issue.measure} and the drafting agent finishes the saved draft.`
+        : 'Next, you confirm the member ID and the drafting agent submits again.';
+    case 'awaiting_payer':
+      return `Next, ${snapshot.payerName} decides. The payer response agent is watching ${watchPhrase(setup, portal)}.`;
+    case 'confirm_update':
+      return 'Next, you confirm what the agent read and it is recorded on the tracker.';
+    case 'denied':
+      return 'Next, you choose an appeal or a peer-to-peer review.';
+    case 'p2p_requested':
+      return `Next, ${snapshot.provider} completes the peer-to-peer call.`;
+    case 'approved':
+      return agentCase.patientNotice === 'drafted'
+        ? `Next, you send ${firstName(snapshot.patientName)} the scheduling text the agent drafted.`
+        : 'Nothing is left to do on this request.';
+    default:
+      return 'Next, the agent drafts an extension before visits or dates run out.';
+  }
+}
+
+const CHECK_EVERY: Record<number, string> = { 1: 'every hour', 4: 'every 4 hours', 24: 'once a day' };
+
+/** How an agent is set to behave, as short facts. The per-agent settings only apply on Level 2. */
+export function settingsFacts(agent: AgentId, setup: AgentSetup, level: AgentLevel): string[] {
+  if (level !== 2) return [];
+  const facts: string[] = [];
+  if (agent === 'drafting') {
+    const { startWhen, alwaysInclude, onMissing, instructions } = setup.agents.drafting;
+    facts.push(
+      `Starts when ${startWhen === 'order_signed' ? 'an order is signed' : 'a request moves to Needs Authorization'}`,
+    );
+    if (alwaysInclude.length > 0) facts.push(`Always adds ${alwaysInclude.join(', ').toLowerCase()}`);
+    facts.push(
+      onMissing === 'task_provider'
+        ? 'Sends a task to the provider when the chart is missing something'
+        : 'Asks you when the chart is missing something',
+    );
+    if (instructions.trim()) facts.push('Follows your written instructions');
+    return facts;
+  }
+  const { checkEveryHours, followUpDays, onApproval, instructions } = setup.agents.response;
+  facts.push(`Watches ${watchPhrase(setup, 'payer portals')}`);
+  facts.push(`Checks portals ${CHECK_EVERY[checkEveryHours]}`);
+  facts.push(`Follows up after ${followUpDays} business days`);
+  facts.push(onApproval === 'record' ? 'Records approvals on the tracker' : 'Asks you to confirm approvals');
+  if (instructions.trim()) facts.push('Follows your written instructions');
+  return facts;
+}
+
+// Events carry no author, so the log's own wording decides whose line it is. Reading replies,
+// checking portals, recording decisions, and texting the patient are the payer response agent's work.
+const RESPONSE_EVENT =
+  /^(Read an? |Checked |Transcribed |Recorded the authorization|Drafted the tracker update|Drafted a text|Texted |Watching |Requested the review)/;
+const OTHERS_EVENT = / recorded the .+: |^Front desk added | added the documentation$| replied: /;
+const CHAT_REPLY = /-chat-(ack|reply)$/;
+
+export function actorOf(event: AgentEvent): Actor {
+  if (event.byUser || event.text.startsWith('You ')) return 'you';
+  if (OTHERS_EVENT.test(event.text)) return 'others';
+  return RESPONSE_EVENT.test(event.text) ? 'response' : 'drafting';
+}
+
+/** Chat stays on the request's page. Everything else is part of the log. */
+export function isLogEvent(event: AgentEvent): boolean {
+  return !event.chat && !CHAT_REPLY.test(event.id);
+}
+
+export interface FeedItem {
+  id: string;
+  at: string;
+  text: string;
+  actor: Actor;
+  sourceId?: string;
+  /** Requests the line covers. One portal check logs the same line on every request it looked at. */
+  cases: AgentCase[];
+}
+
+/** Every logged step across the given requests, newest first, with same-minute repeats folded into one line. */
+export function buildFeed(cases: AgentCase[], actor?: Actor): FeedItem[] {
+  const entries: Array<{ event: AgentEvent; agentCase: AgentCase; order: number; time: number; actor: Actor }> = [];
+  for (const agentCase of cases) {
+    agentCase.events.forEach((event, order) => {
+      if (!isLogEvent(event)) return;
+      const by = actorOf(event);
+      if (actor && by !== actor) return;
+      entries.push({ event, agentCase, order, time: Date.parse(event.at), actor: by });
+    });
+  }
+  entries.sort((a, b) => b.time - a.time || b.order - a.order);
+
+  const items: FeedItem[] = [];
+  const repeats = new Map<string, FeedItem>();
+  for (const entry of entries) {
+    const key = `${entry.event.text}|${Math.floor(entry.time / 60_000)}`;
+    const repeat = entry.event.sourceId ? undefined : repeats.get(key);
+    if (repeat) {
+      if (!repeat.cases.includes(entry.agentCase)) repeat.cases.push(entry.agentCase);
+      continue;
+    }
+    const item: FeedItem = {
+      id: `${entry.agentCase.recordId}:${entry.event.id}`,
+      at: entry.event.at,
+      text: entry.event.text,
+      actor: entry.actor,
+      sourceId: entry.event.sourceId,
+      cases: [entry.agentCase],
+    };
+    items.push(item);
+    if (!entry.event.sourceId) repeats.set(key, item);
+  }
+  return items;
+}
+
+function startOfToday(): number {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+}
+
+const DRAFTED_EVENT = /^Drafted the request|drafted the request$/;
+const SUBMITTED_EVENT = /^(Appeal submitted|Submitted) to /;
+const CHECKED_EVENT = /^Checked /;
+/** A reply the agent read, which the log writes as the source, a colon, and the answer. */
+const DECISION_EVENT = /^(Read an? |Transcribed |Checked )[^.]*: /;
+
+/** What an agent got done since midnight, counted from its log: "3 drafts built · 1 submitted". */
+export function todayLine(cases: AgentCase[], agent: AgentId): string {
+  const since = startOfToday();
+  const count = (pattern: RegExp) =>
+    cases.reduce(
+      (sum, agentCase) =>
+        sum + agentCase.events.filter((event) => Date.parse(event.at) >= since && pattern.test(event.text)).length,
+      0,
+    );
+  return agent === 'drafting'
+    ? `${plural(count(DRAFTED_EVENT), 'draft')} built · ${count(SUBMITTED_EVENT)} submitted`
+    : `${plural(count(CHECKED_EVENT), 'portal check')} · ${plural(count(DECISION_EVENT), 'decision')} read`;
+}
+
+/** "Today", "Yesterday", or a date, for grouping a log by day. */
+export function dayLabel(iso: string): string {
+  const time = Date.parse(iso);
+  if (Number.isNaN(time)) return '';
+  const today = startOfToday();
+  if (time >= today) return 'Today';
+  if (time >= today - 86_400_000) return 'Yesterday';
+  return new Date(time).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+/** "Owen Bradley, Rosa Delgado, and 3 more" for a line that covers several requests. */
+export function patientList(cases: AgentCase[], show = 2): string {
+  const names = cases.map((agentCase) => agentCase.snapshot.patientName);
+  if (names.length <= show) return names.join(' and ');
+  return `${names.slice(0, show).join(', ')}, and ${names.length - show} more`;
+}

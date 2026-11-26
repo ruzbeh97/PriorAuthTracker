@@ -1,0 +1,179 @@
+import { useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
+import { hasAgentCasePage, isAgentEdition, usePrototypeVersion } from '../prototypeVersion';
+import type { TaskRow } from '../tasks';
+import {
+  AGENT_TASK_EVENT,
+  AgentContext,
+  agentReducer,
+  autoSubmits,
+  caseTimerDelay,
+  caseTimerKey,
+  initialAgentState,
+  saveSetup,
+  type AgentActions,
+} from './agentStore';
+import { AGENT_NAME, authDate } from './scripts';
+
+const SMS_REPLY_DELAY = 4500;
+const TOAST_DURATION = 8000;
+
+let uidCounter = 0;
+function uid(): string {
+  uidCounter += 1;
+  return `${Date.now().toString(36)}-${uidCounter}`;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export function AgentProvider({ children }: { children: ReactNode }) {
+  const { version } = usePrototypeVersion();
+  const enabled = isAgentEdition(version);
+  // Agent 2 and later show the agent's browser, so portal sessions move at a speed a person can follow.
+  const paced = hasAgentCasePage(version);
+  const [state, dispatch] = useReducer(agentReducer, undefined, initialAgentState);
+  const on = enabled && state.setup.complete;
+  const levels = hasAgentCasePage(version);
+  // The tutorial teaches review and approval, so it always runs at level 2.
+  const level = levels && !state.tutorial.active ? state.setup.level : 2;
+
+  useEffect(() => {
+    saveSetup(state.setup);
+  }, [state.setup]);
+
+  // First visit to the Agent version walks the authorizer through setup.
+  useEffect(() => {
+    if (enabled && !state.setup.tutorialSeen && !state.tutorial.active) {
+      dispatch({ type: 'tutorial/start' });
+    }
+  }, [enabled, state.setup.tutorialSeen, state.tutorial.active]);
+
+  // Every wait in the flow (drafting, portal steps, the payer's reply, a patient's text back,
+  // a toast on screen) is one timer keyed to the state it belongs to.
+  const timers = useRef(new Map<string, number>());
+  useEffect(() => {
+    const wanted = new Set<string>();
+    const schedule = (key: string, delay: number, fire: () => void) => {
+      wanted.add(key);
+      if (timers.current.has(key)) return;
+      const handle = window.setTimeout(() => {
+        timers.current.delete(key);
+        fire();
+      }, delay);
+      timers.current.set(key, handle);
+    };
+
+    for (const agentCase of Object.values(state.cases)) {
+      const key = caseTimerKey(agentCase, on && autoSubmits(agentCase, level, state.setup));
+      if (!key) continue;
+      schedule(`case:${key}`, caseTimerDelay(agentCase), () =>
+        dispatch({ type: 'case/tick', recordId: agentCase.recordId, key, level, paced, now: nowIso(), uid: uid() }),
+      );
+    }
+    for (const [threadId, sentAt] of Object.entries(state.smsPending)) {
+      const key = `${threadId}:${sentAt}`;
+      schedule(`sms:${key}`, SMS_REPLY_DELAY, () =>
+        dispatch({ type: 'sms/reply', threadId, key, now: nowIso(), uid: uid() }),
+      );
+    }
+    for (const toast of state.toasts) {
+      schedule(`toast:${toast.id}`, TOAST_DURATION, () => dispatch({ type: 'toast/dismiss', id: toast.id }));
+    }
+
+    for (const [key, handle] of timers.current) {
+      if (wanted.has(key)) continue;
+      window.clearTimeout(handle);
+      timers.current.delete(key);
+    }
+  }, [state.cases, state.smsPending, state.toasts, state.setup, on, level, paced]);
+
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const handle of pending.values()) window.clearTimeout(handle);
+      pending.clear();
+    };
+  }, []);
+
+  // Missing documentation and peer-to-peer calls go to the right person through Tasks.
+  const sentTasks = useRef(new Set<string>());
+  useEffect(() => {
+    if (!on) return;
+    for (const agentCase of Object.values(state.cases)) {
+      const task = agentCase.task;
+      if (!task || sentTasks.current.has(task.id)) continue;
+      sentTasks.current.add(task.id);
+      const row: TaskRow = {
+        id: task.id,
+        name: task.name,
+        assignedTo: task.assignedTo,
+        assigneeKind: 'person',
+        assignedBy: AGENT_NAME,
+        patient: agentCase.snapshot.patientName,
+        priority: 'High',
+        status: 'Not Started',
+        dueDate: authDate(3),
+        type: 'Need Prior Authorization',
+        fax: '',
+        attachment: '',
+        uploadedFile: false,
+      };
+      window.dispatchEvent(new CustomEvent(AGENT_TASK_EVENT, { detail: row }));
+    }
+  }, [on, state.cases]);
+
+  const actions = useMemo<AgentActions>(
+    () => ({
+      patchSetup: (patch) => dispatch({ type: 'setup/patch', patch }),
+      openSetup: (step = 0, agent) => dispatch({ type: 'setup/open', step, agent }),
+      setSetupStep: (step) => dispatch({ type: 'setup/step', step }),
+      closeSetup: () => dispatch({ type: 'setup/close' }),
+      startTutorial: () => dispatch({ type: 'tutorial/start' }),
+      setTutorialStep: (step) => dispatch({ type: 'tutorial/step', step }),
+      endTutorial: () => dispatch({ type: 'tutorial/end' }),
+      ensureCases: (records) => dispatch({ type: 'cases/ensure', records, now: nowIso() }),
+      approve: (recordId) => dispatch({ type: 'case/approve', recordId, paced, now: nowIso(), uid: uid() }),
+      markSubmitted: (recordId, reference) =>
+        dispatch({ type: 'case/mark-submitted', recordId, reference, now: nowIso(), uid: uid() }),
+      confirmUpdate: (recordId) => dispatch({ type: 'case/confirm-update', recordId, now: nowIso(), uid: uid() }),
+      simulateReply: (recordId) =>
+        dispatch({ type: 'case/payer-reply', recordId, level, now: nowIso(), uid: uid() }),
+      fixMemberId: (recordId, memberId) =>
+        dispatch({ type: 'case/fix-member', recordId, memberId, now: nowIso(), uid: uid() }),
+      askFrontDesk: (recordId) => dispatch({ type: 'case/ask-front-desk', recordId, now: nowIso(), uid: uid() }),
+      answerQuestion: (recordId, answer) =>
+        dispatch({ type: 'case/answer-question', recordId, answer, now: nowIso(), uid: uid() }),
+      submitNotCollected: (recordId) => dispatch({ type: 'case/not-collected', recordId, now: nowIso(), uid: uid() }),
+      askProvider: (recordId) => dispatch({ type: 'case/ask-provider', recordId, now: nowIso(), uid: uid() }),
+      sendBack: (recordId, note) => dispatch({ type: 'case/send-back', recordId, note, now: nowIso(), uid: uid() }),
+      sendChat: (recordId, text, files) =>
+        dispatch({ type: 'case/chat', recordId, text, files, now: nowIso(), uid: uid() }),
+      completeTask: (recordId) => dispatch({ type: 'case/task-done', recordId, now: nowIso(), uid: uid() }),
+      chooseDenialPath: (recordId, choice) =>
+        dispatch({ type: 'case/denial-choice', recordId, choice, now: nowIso(), uid: uid() }),
+      markReadyToSchedule: (recordId) =>
+        dispatch({ type: 'case/ready-to-schedule', recordId, now: nowIso(), uid: uid() }),
+      openComm: (channel, target) =>
+        dispatch({ type: 'comm/open', channel, messageId: target?.messageId, threadId: target?.threadId }),
+      openSource: (messageId) => dispatch({ type: 'comm/open-source', messageId }),
+      closeComm: () => dispatch({ type: 'comm/close' }),
+      selectMessage: (messageId) => dispatch({ type: 'comm/select', messageId }),
+      selectThread: (threadId) => dispatch({ type: 'comm/thread', threadId }),
+      sendSms: (threadId, text) => dispatch({ type: 'sms/send', threadId, text, now: nowIso(), uid: uid() }),
+      focusRecord: (recordId) => dispatch({ type: 'focus/record', recordId }),
+      consumeFocus: () => dispatch({ type: 'focus/consume' }),
+      setOpenRecord: (recordId) => dispatch({ type: 'record/open', recordId }),
+      setFilter: (bucket) => dispatch({ type: 'filter/set', bucket }),
+      dismissToast: (id) => dispatch({ type: 'toast/dismiss', id }),
+    }),
+    [paced, level],
+  );
+
+  const value = useMemo(
+    () => ({ enabled, on, level, levels, state, actions }),
+    [enabled, on, level, levels, state, actions],
+  );
+
+  return <AgentContext.Provider value={value}>{children}</AgentContext.Provider>;
+}

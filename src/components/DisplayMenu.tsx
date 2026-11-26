@@ -9,6 +9,7 @@ export type OrderField =
   | 'startDate'
   | 'endDate'
   | 'state'
+  | 'stateDate'
   | 'status'
   | 'type';
 export type DisplayColumn =
@@ -45,6 +46,7 @@ const ORDER_OPTIONS: Array<{ value: OrderField; label: string }> = [
   { value: 'startDate', label: 'Start Date' },
   { value: 'endDate', label: 'End Date' },
   { value: 'state', label: 'State' },
+  { value: 'stateDate', label: 'State Date' },
   { value: 'status', label: 'Status' },
   { value: 'type', label: 'Type' },
 ];

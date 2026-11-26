@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PROTOTYPE_VERSIONS, usePrototypeVersion } from '../prototypeVersion';
+import { useAgent } from '../agent/agentStore';
 import {
   BarChart3,
   Calendar,
   ChartSpline,
+  Check,
   ChevronDown,
   ChevronUp,
   Circle,
@@ -100,30 +102,73 @@ function AirLogo() {
   );
 }
 
-function PrototypeVersionChips() {
+function PrototypeVersionPicker() {
   const { version, setVersion } = usePrototypeVersion();
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
 
   return (
-    <div role="radiogroup" aria-label="Prototype version" className="flex items-center gap-1 pb-2">
-      {PROTOTYPE_VERSIONS.map((entry) => {
-        const selected = entry === version;
-        return (
-          <button
-            key={entry}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => setVersion(entry)}
-            className={`inline-flex h-6 flex-1 items-center justify-center rounded-full text-[11px] font-medium transition-colors ${
-              selected
-                ? 'bg-primary text-white'
-                : 'border border-black/15 bg-white text-shell-fg hover:bg-black/5'
-            }`}
+    <div className="pb-2">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        className="flex h-7 w-full items-center gap-2 rounded-lg border border-black/15 bg-white px-2 text-[12px] text-shell-fg transition-colors hover:bg-black/5"
+      >
+        <span className="text-shell-fg-subtle">Version</span>
+        <span className="font-medium">{version}</span>
+        <ChevronUp className="ml-auto h-3.5 w-3.5 text-shell-fg-subtle" strokeWidth={1.75} />
+      </button>
+
+      {open && (
+        <div className="fixed inset-0 z-50" onClick={() => setOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Prototype version"
+            onClick={(event) => event.stopPropagation()}
+            className="absolute bottom-[60px] left-2 w-[184px] rounded-xl border border-black/10 bg-white p-1.5 shadow-lg"
           >
-            {entry}
-          </button>
-        );
-      })}
+            <div className="px-2 pb-1 pt-1 text-[11px] font-medium text-shell-fg-subtle">
+              Prototype version
+            </div>
+            <div role="radiogroup" aria-label="Prototype version" className="flex flex-col gap-0.5">
+              {PROTOTYPE_VERSIONS.map((entry) => {
+                const selected = entry === version;
+                return (
+                  <button
+                    key={entry}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => {
+                      setVersion(entry);
+                      setOpen(false);
+                    }}
+                    className={`flex h-7 items-center gap-2 rounded-lg px-2 text-left text-[13px] transition-colors ${
+                      selected
+                        ? 'bg-primary/10 font-medium text-primary'
+                        : 'text-shell-fg hover:bg-black/5'
+                    }`}
+                  >
+                    <span>{entry}</span>
+                    {selected && <Check className="ml-auto h-4 w-4" strokeWidth={1.75} />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -168,6 +213,7 @@ interface SidebarProps {
 
 export default function Sidebar({ collapsed, activePage, onPageChange, onExpand }: SidebarProps) {
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const agent = useAgent();
 
   const toggleGroup = (label: string) => {
     setCollapsedGroups((prev) => {
@@ -291,7 +337,7 @@ export default function Sidebar({ collapsed, activePage, onPageChange, onExpand 
       </nav>
 
       <div className="mt-auto px-2 pb-2">
-        <PrototypeVersionChips />
+        <PrototypeVersionPicker />
         <div className="border-t border-black/10 pt-2 flex items-center gap-2">
           <div className="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-[11px] font-semibold shrink-0">
             RI
@@ -303,7 +349,9 @@ export default function Sidebar({ collapsed, activePage, onPageChange, onExpand 
             <Settings className="w-4 h-4" strokeWidth={1.75} />
           </button>
           <button
-            title="Help"
+            title={agent.enabled ? 'Replay the agent tutorial' : 'Help'}
+            // Help only has something to show in the Agent version.
+            onClick={agent.enabled ? agent.actions.startTutorial : undefined}
             className="flex items-center justify-center w-7 h-7 rounded-lg text-shell-fg-subtle hover:bg-black/5 transition-colors ml-auto"
           >
             <CircleHelp className="w-4 h-4" strokeWidth={1.75} />

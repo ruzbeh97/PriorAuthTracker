@@ -21,7 +21,7 @@ function eligibilityPlans(): EligibilityPlan[] {
       status: "Active",
       tone: "success",
       patientName: "Harry Potter",
-      dob: "Jan 1, 1980",
+      dob: "Jan 14, 1986",
       insuranceCompany: "Hogwarts",
       companyType: "Blue Shield",
       memberId: "HP-001122",

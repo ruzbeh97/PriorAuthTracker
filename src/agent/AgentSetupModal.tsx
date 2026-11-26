@@ -1,0 +1,872 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronLeft, ChevronRight, FileStack, Globe, MailCheck, MessageSquareText, X } from 'lucide-react';
+import { useAgent } from './agentStore';
+import AgentCharacter from './AgentCharacter';
+import { AGENTS_STEP, AGENT_LEVELS, CLINIC, LEVEL_STEP, PACKET_DOCUMENTS, PORTALS, WATCH_CHANNELS, type Portal } from './scripts';
+import type { Channel, DraftingAgentSettings, ResponseAgentSettings, SourceChannel } from './types';
+import { AgentMark, ChannelIcon, Spinner } from './ui';
+
+const SETUP_STEPS = ['Inboxes', 'Payer portals'];
+const SETTINGS_STEPS = [...SETUP_STEPS, 'Payer rules'];
+
+const PRIMARY_BUTTON =
+  'inline-flex h-9 items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-white transition-colors hover:bg-primary-hover disabled:opacity-40';
+const SECONDARY_BUTTON =
+  'inline-flex h-9 items-center justify-center rounded-full border border-outline bg-white px-5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-variant';
+const SMALL_BUTTON =
+  'inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-outline bg-white px-3.5 text-[13px] font-medium text-text-primary transition-colors hover:bg-surface-variant disabled:opacity-40';
+
+function ConnectedMark({ label = 'Connected' }: { label?: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[#256b2a]">
+      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#256b2a] text-white">
+        <Check className="h-3 w-3" strokeWidth={3} />
+      </span>
+      {label}
+    </span>
+  );
+}
+
+function ChannelTile({ channel }: { channel: Channel }) {
+  return (
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e7eafd] text-primary">
+      <ChannelIcon channel={channel} />
+    </span>
+  );
+}
+
+function InboxesStep() {
+  const { state, actions } = useAgent();
+  const { emailAddress, emailConnected } = state.setup;
+  const [address, setAddress] = useState(emailAddress);
+  const valid = /^\S+@\S+\.\S+$/.test(address.trim());
+  const builtIn: Array<{ channel: Channel; label: string; detail: string }> = [
+    { channel: 'fax', label: 'Fax', detail: CLINIC.fax },
+    { channel: 'voicemail', label: 'Voicemail', detail: CLINIC.phone },
+    { channel: 'sms', label: 'Patient texting', detail: CLINIC.text },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-base font-medium text-text-primary">Where payer replies arrive</h3>
+        <p className="text-[13px] leading-5 text-text-secondary">
+          Payers answer by portal, email, fax, and phone. The agent reads each inbox so it can show you the original
+          behind every update. You can read them yourself at any time.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-2.5 rounded-xl border border-outline p-3">
+        <div className="flex items-center gap-3">
+          <ChannelTile channel="email" />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-text-primary">Clinic work email</p>
+            <p className="truncate text-xs text-text-secondary">
+              {emailConnected ? emailAddress : 'The address payers send authorization notices to'}
+            </p>
+          </div>
+          {emailConnected && <ConnectedMark />}
+        </div>
+        {emailConnected ? (
+          <div>
+            <button
+              type="button"
+              onClick={() => actions.patchSetup({ emailConnected: false })}
+              className="text-xs font-medium text-primary hover:underline"
+            >
+              Use a different address
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <input
+              type="email"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              aria-label="Clinic work email"
+              className="h-9 min-w-0 flex-1 rounded-lg border border-outline px-3 text-[13px] text-text-primary outline-none focus:border-primary"
+            />
+            <button
+              type="button"
+              data-tour="setup-email"
+              disabled={!valid}
+              onClick={() => actions.patchSetup({ emailAddress: address.trim(), emailConnected: true })}
+              className={PRIMARY_BUTTON}
+            >
+              Connect inbox
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="flex flex-col rounded-xl border border-outline">
+        {builtIn.map((row, index) => (
+          <div
+            key={row.channel}
+            className={`flex items-center gap-3 px-3 py-2.5 ${index > 0 ? 'border-t border-outline' : ''}`}
+          >
+            <ChannelTile channel={row.channel} />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-text-primary">{row.label}</p>
+              <p className="text-xs text-text-secondary">{row.detail}</p>
+            </div>
+            <ConnectedMark label="Already in Air" />
+          </div>
+        ))}
+      </div>
+
+      <p className="text-xs leading-4 text-text-secondary">Prototype: no real mailbox is connected.</p>
+    </div>
+  );
+}
+
+function PortalRow({ portal }: { portal: Portal }) {
+  const { state, actions } = useAgent();
+  const connected = state.setup.portals.includes(portal.id);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const timer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const signIn = () => {
+    setBusy(true);
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      setBusy(false);
+      setOpen(false);
+      // Whatever was typed is discarded here. Only the fact of a connection is kept.
+      actions.patchSetup({ portals: [...new Set([...state.setup.portals, portal.id])] });
+    }, 700);
+  };
+
+  return (
+    <div className="flex flex-col gap-2.5 px-3 py-2.5">
+      <div className="flex items-center gap-3">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e7eafd] text-primary">
+          <Globe className="h-4 w-4" strokeWidth={1.75} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium text-text-primary">{portal.name}</p>
+          <p className="truncate text-xs text-text-secondary">{portal.covers}</p>
+        </div>
+        {connected ? (
+          <>
+            <ConnectedMark />
+            <button
+              type="button"
+              onClick={() =>
+                actions.patchSetup({ portals: state.setup.portals.filter((id) => id !== portal.id) })
+              }
+              className="text-xs font-medium text-text-secondary hover:text-text-primary hover:underline"
+            >
+              Disconnect
+            </button>
+          </>
+        ) : (
+          !open && (
+            <button type="button" onClick={() => setOpen(true)} className={SMALL_BUTTON}>
+              Connect
+            </button>
+          )
+        )}
+      </div>
+      {open && !connected && (
+        <form
+          className="flex items-end gap-2 pl-11"
+          onSubmit={(event) => {
+            event.preventDefault();
+            signIn();
+          }}
+        >
+          {/* Uncontrolled on purpose: the prototype never reads or keeps what is typed. */}
+          <label className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="text-xs text-text-secondary">Username</span>
+            <input
+              type="text"
+              autoComplete="off"
+              className="h-8 min-w-0 rounded-lg border border-outline px-2.5 text-[13px] outline-none focus:border-primary"
+            />
+          </label>
+          <label className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="text-xs text-text-secondary">Password</span>
+            <input
+              type="password"
+              autoComplete="off"
+              className="h-8 min-w-0 rounded-lg border border-outline px-2.5 text-[13px] outline-none focus:border-primary"
+            />
+          </label>
+          <button type="submit" disabled={busy} className={`${SMALL_BUTTON} w-[76px]`}>
+            {busy ? <Spinner /> : 'Sign in'}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function PayerRuleGroup({
+  payer,
+  rules,
+  onChange,
+}: {
+  payer: string;
+  rules: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const [draft, setDraft] = useState('');
+
+  const add = () => {
+    const text = draft.trim();
+    if (!text) return;
+    if (!rules.some((rule) => rule.toLowerCase() === text.toLowerCase())) onChange([...rules, text]);
+    setDraft('');
+  };
+
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-outline px-3 py-2.5">
+      <div className="flex items-baseline gap-2">
+        <p className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">{payer}</p>
+        <p className="shrink-0 text-xs text-text-secondary">
+          {rules.length === 0 ? 'No clinic rules' : `${rules.length} ${rules.length === 1 ? 'rule' : 'rules'}`}
+        </p>
+      </div>
+      {rules.length > 0 && (
+        <ul className="flex flex-col">
+          {rules.map((rule) => (
+            <li key={rule} className="flex items-start gap-2 border-t border-outline py-2">
+              <span className="min-w-0 flex-1 text-[13px] leading-5 text-text-primary">{rule}</span>
+              <button
+                type="button"
+                onClick={() => onChange(rules.filter((entry) => entry !== rule))}
+                className="shrink-0 text-xs font-medium text-text-secondary hover:text-text-primary hover:underline"
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center gap-2">
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') add();
+          }}
+          aria-label={`New rule for ${payer}`}
+          placeholder="For example: X-ray report attached for every MRI request"
+          className="h-8 min-w-0 flex-1 rounded-lg border border-outline px-2.5 text-[13px] text-text-primary outline-none placeholder:text-text-secondary focus:border-primary"
+        />
+        <button type="button" disabled={!draft.trim()} onClick={add} className={SMALL_BUTTON}>
+          Add
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PayerRulesStep() {
+  const { state, actions } = useAgent();
+  const { payerRules } = state.setup;
+  const known = PORTALS.flatMap((portal) => portal.payers);
+  const extra = Object.keys(payerRules)
+    .filter((payer) => !known.includes(payer))
+    .sort((a, b) => a.localeCompare(b));
+  const payers = [...known, ...extra];
+
+  const save = (payer: string, next: string[]) => {
+    const updated = { ...payerRules };
+    if (next.length > 0) updated[payer] = next;
+    else delete updated[payer];
+    actions.patchSetup({ payerRules: updated });
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-base font-medium text-text-primary">Clinic rules for each payer</h3>
+        <p className="text-[13px] leading-5 text-text-secondary">
+          These sit on top of the payer's own criteria. The agent checks them on requests still being built or
+          reviewed. Changing a rule does not rewrite a request that has already been submitted.
+        </p>
+      </div>
+      <div className="flex flex-col gap-3">
+        {payers.map((payer) => (
+          <PayerRuleGroup
+            key={payer}
+            payer={payer}
+            rules={payerRules[payer] ?? []}
+            onChange={(next) => save(payer, next)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function LevelStep() {
+  const { state, actions } = useAgent();
+  const current = state.setup.level;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-base font-medium text-text-primary">How much the agent does on its own</h3>
+        <p className="text-[13px] leading-5 text-text-secondary">
+          The level applies to the next step of every request. Requests already submitted carry on as they are.
+        </p>
+      </div>
+      <div role="radiogroup" aria-label="Agent level" className="flex flex-col gap-2.5">
+        {AGENT_LEVELS.map((entry) => {
+          const selected = entry.level === current;
+          return (
+            <button
+              key={entry.level}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => actions.patchSetup({ level: entry.level })}
+              className={`flex flex-col gap-2.5 rounded-xl px-3.5 py-3 text-left transition-colors ${
+                selected ? 'border-2 border-primary bg-[#f6f7ff]' : 'border border-outline hover:border-primary/40'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <span
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                    selected ? 'border-primary' : 'border-black/30'
+                  }`}
+                >
+                  {selected && <span className="h-2 w-2 rounded-full bg-primary" />}
+                </span>
+                <span className="text-sm font-medium text-text-primary">
+                  Level {entry.level}: {entry.name}
+                </span>
+                {entry.level === 2 && <span className="text-xs text-text-secondary">Default</span>}
+              </span>
+              <span className="grid grid-cols-2 gap-4 pl-[26px]">
+                {[
+                  { title: 'The agent', items: entry.agent },
+                  { title: 'You', items: entry.you },
+                ].map((column) => (
+                  <span key={column.title} className="flex flex-col gap-1">
+                    <span className="text-xs font-medium text-text-secondary">{column.title}</span>
+                    {column.items.map((item) => (
+                      <span key={item} className="text-[13px] leading-[18px] text-text-primary">
+                        {item}
+                      </span>
+                    ))}
+                  </span>
+                ))}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Segmented<T extends string | number>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: Array<{ value: T; label: string }>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-medium text-text-secondary">{label}</span>
+      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+        {options.map((option) => {
+          const selected = option.value === value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(option.value)}
+              className={`inline-flex h-8 items-center rounded-full px-3 text-[13px] transition-colors ${
+                selected
+                  ? 'bg-primary font-medium text-white'
+                  : 'border border-outline bg-white text-text-primary hover:border-primary/40'
+              }`}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ChipToggles({
+  label,
+  options,
+  selected,
+  onChange,
+}: {
+  label: string;
+  options: Array<{ value: string; label: string }>;
+  selected: string[];
+  onChange: (next: string[]) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-medium text-text-secondary">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((option) => {
+          const on = selected.includes(option.value);
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={on}
+              onClick={() =>
+                onChange(on ? selected.filter((entry) => entry !== option.value) : [...selected, option.value])
+              }
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors ${
+                on
+                  ? 'border border-primary bg-[#f6f7ff] font-medium text-primary'
+                  : 'border border-outline bg-white text-text-secondary hover:border-primary/40'
+              }`}
+            >
+              {on && <Check className="h-3.5 w-3.5" strokeWidth={2.5} />}
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function AgentCard({
+  icon,
+  name,
+  description,
+  children,
+}: {
+  icon: ReactNode;
+  name: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={name} className="flex flex-col gap-4 rounded-xl border border-outline p-4">
+      <header className="flex items-start gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#e7eafd] text-primary">{icon}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-text-primary">{name}</p>
+          <p className="text-[13px] leading-5 text-text-secondary">{description}</p>
+        </div>
+      </header>
+      <div className="flex flex-col gap-3.5 pl-12">{children}</div>
+    </section>
+  );
+}
+
+function Instructions({
+  agent,
+  value,
+  placeholder,
+  onChange,
+}: {
+  agent: string;
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="flex flex-col gap-1.5 border-t border-outline pt-3.5">
+      <span className="flex items-center gap-1.5 text-xs font-medium text-text-secondary">
+        <MessageSquareText className="h-3.5 w-3.5" strokeWidth={1.75} />
+        Instructions for the {agent}
+      </span>
+      <textarea
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        rows={4}
+        placeholder={placeholder}
+        className="w-full resize-y rounded-lg border border-outline bg-white px-3 py-2 text-[13px] leading-5 text-text-primary outline-none placeholder:text-text-secondary focus:border-primary"
+      />
+      <span className="text-[11px] leading-4 text-text-secondary">
+        Plain language works. The agent follows these on top of the settings above, and asks you when they conflict
+        with a payer's rules.
+      </span>
+    </label>
+  );
+}
+
+function PagerArrow({ direction, disabled, onClick, label }: { direction: 'prev' | 'next'; disabled: boolean; onClick: () => void; label: string }) {
+  const Icon = direction === 'prev' ? ChevronLeft : ChevronRight;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-outline bg-white text-text-primary transition-colors hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-30"
+    >
+      <Icon className="h-4 w-4" strokeWidth={2} />
+    </button>
+  );
+}
+
+const CHANNEL_LABEL: Record<SourceChannel, string> = {
+  portal: 'Payer portals',
+  email: 'Email',
+  fax: 'Fax',
+  voicemail: 'Voicemail',
+  sms: 'Texts',
+};
+
+function AgentsStep() {
+  const { state, actions } = useAgent();
+  const { response, drafting } = state.setup.agents;
+  const setResponse = (patch: Partial<ResponseAgentSettings>) =>
+    actions.patchSetup({ agents: { ...state.setup.agents, response: { ...response, ...patch } } });
+  const setDrafting = (patch: Partial<DraftingAgentSettings>) =>
+    actions.patchSetup({ agents: { ...state.setup.agents, drafting: { ...drafting, ...patch } } });
+  const [index, setIndex] = useState(state.setupModal.agent === 'response' ? 1 : 0);
+  const names = ['Drafting agent', 'Payer response agent'];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-4">
+        <AgentCharacter
+          key={index}
+          variant={index === 0 ? 'water' : 'flame'}
+          className="h-[136px] w-[105px] shrink-0"
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h3 className="text-base font-medium text-text-primary">The two agents on Level 2</h3>
+          <p className="text-[13px] leading-5 text-text-secondary">
+            One agent drafts each request for your approval. The other takes over once it's submitted and watches for
+            the payer's answer. Changes apply to the next step of every request.
+          </p>
+          <label className="mt-1.5 inline-flex cursor-pointer items-center gap-2 self-start text-[13px] text-text-primary">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={state.setup.showCharacter}
+              onClick={() => actions.patchSetup({ showCharacter: !state.setup.showCharacter })}
+              className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+                state.setup.showCharacter ? 'bg-primary' : 'bg-[#e6e6e6]'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left] ${
+                  state.setup.showCharacter ? 'left-[18px]' : 'left-0.5'
+                }`}
+              />
+            </button>
+            Show the characters on the tracker cards
+          </label>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <PagerArrow
+          direction="prev"
+          disabled={index === 0}
+          onClick={() => setIndex(0)}
+          label={`Previous: ${names[0]}`}
+        />
+        <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
+          <p className="text-[13px] text-text-primary">
+            <span className="text-text-secondary">Agent {index + 1} of 2 · </span>
+            <span className="font-medium">{names[index]}</span>
+          </p>
+          <div role="tablist" aria-label="Agents" className="flex items-center gap-1.5">
+            {names.map((name, dot) => (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                aria-selected={dot === index}
+                aria-label={name}
+                onClick={() => setIndex(dot)}
+                className={`h-1.5 rounded-full transition-all ${dot === index ? 'w-5 bg-primary' : 'w-1.5 bg-black/20 hover:bg-black/40'}`}
+              />
+            ))}
+          </div>
+        </div>
+        <PagerArrow direction="next" disabled={index === 1} onClick={() => setIndex(1)} label={`Next: ${names[1]}`} />
+      </div>
+
+      {index === 1 ? (
+        <AgentCard
+          icon={<MailCheck className="h-[18px] w-[18px]" strokeWidth={1.75} />}
+          name="Payer response agent"
+          description="Waits for the payer's decision after a request is submitted, reads it, and updates the tracker."
+        >
+          <ChipToggles
+            label="Watch for replies in"
+            options={WATCH_CHANNELS.map((channel) => ({ value: channel, label: CHANNEL_LABEL[channel] }))}
+            selected={response.channels}
+            onChange={(next) => setResponse({ channels: next as SourceChannel[] })}
+          />
+          {response.channels.length === 0 && (
+            <p className="-mt-2 text-xs text-[#b3261e]">Pick at least one, or the agent can't see the payer's answer.</p>
+          )}
+          <Segmented
+            label="Check payer portals"
+            value={response.checkEveryHours}
+            options={[
+              { value: 1, label: 'Every hour' },
+              { value: 4, label: 'Every 4 hours' },
+              { value: 24, label: 'Once a day' },
+            ]}
+            onChange={(value) => setResponse({ checkEveryHours: value })}
+          />
+          <Segmented
+            label="Follow up with the payer when there's no decision after"
+            value={response.followUpDays}
+            options={[
+              { value: 3, label: '3 business days' },
+              { value: 5, label: '5 business days' },
+              { value: 7, label: '7 business days' },
+            ]}
+            onChange={(value) => setResponse({ followUpDays: value })}
+          />
+          <Segmented
+            label="When the payer approves"
+            value={response.onApproval}
+            options={[
+              { value: 'record', label: 'Record it on the tracker' },
+              { value: 'confirm', label: 'Ask me to confirm first' },
+            ]}
+            onChange={(value) => setResponse({ onApproval: value })}
+          />
+          <Instructions
+            agent="payer response agent"
+            value={response.instructions}
+            onChange={(value) => setResponse({ instructions: value })}
+            placeholder="For example: If Humana hasn't decided after 3 days, call them instead of checking the portal. Send every denial to Emma Smith before drafting an appeal."
+          />
+        </AgentCard>
+      ) : (
+        <AgentCard
+          icon={<FileStack className="h-[18px] w-[18px]" strokeWidth={1.75} />}
+          name="Drafting agent"
+          description="Matches payer criteria to the chart and builds the request and packet for you to approve."
+        >
+          <Segmented
+            label="Start a draft when"
+            value={drafting.startWhen}
+            options={[
+              { value: 'order_signed', label: 'An order is signed' },
+              { value: 'needs_auth', label: 'A request moves to Needs Authorization' },
+            ]}
+            onChange={(value) => setDrafting({ startWhen: value })}
+          />
+          <ChipToggles
+            label="Always add to the packet, when the chart has it"
+            options={PACKET_DOCUMENTS.map((doc) => ({ value: doc, label: doc }))}
+            selected={drafting.alwaysInclude}
+            onChange={(next) => setDrafting({ alwaysInclude: next })}
+          />
+          <Segmented
+            label="When the chart is missing something the payer needs"
+            value={drafting.onMissing}
+            options={[
+              { value: 'task_provider', label: 'Send a task to the ordering provider' },
+              { value: 'ask_me', label: 'Ask me first' },
+            ]}
+            onChange={(value) => setDrafting({ onMissing: value })}
+          />
+          <Instructions
+            agent="drafting agent"
+            value={drafting.instructions}
+            onChange={(value) => setDrafting({ instructions: value })}
+            placeholder="For example: For MRI requests, attach the most recent X-ray report. For therapy, list the visits already used this year in the request."
+          />
+        </AgentCard>
+      )}
+    </div>
+  );
+}
+
+function PortalsStep() {
+  const { state, actions } = useAgent();
+  const allConnected = PORTALS.every((portal) => state.setup.portals.includes(portal.id));
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-base font-medium text-text-primary">Where you submit requests</h3>
+        <p className="text-[13px] leading-5 text-text-secondary">
+          Sign in once to each portal you use. The agent fills in each request and submits it after you approve, then
+          checks back for the answer. One sign-in can reach several payers.
+        </p>
+      </div>
+
+      <div className="flex flex-col rounded-xl border border-outline">
+        {PORTALS.map((portal, index) => (
+          <div key={portal.id} className={index > 0 ? 'border-t border-outline' : ''}>
+            <PortalRow portal={portal} />
+          </div>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          data-tour="setup-demo"
+          disabled={allConnected}
+          onClick={() => actions.patchSetup({ portals: PORTALS.map((portal) => portal.id) })}
+          className={SMALL_BUTTON}
+        >
+          Use demo sign-ins for all
+        </button>
+        <p className="min-w-0 flex-1 text-xs leading-4 text-text-secondary">
+          Prototype: do not enter real sign-ins. Nothing typed here is saved or sent.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** First-run setup, and the same screens as Agent settings afterwards. */
+export default function AgentSetupModal() {
+  const { state, actions, levels } = useAgent();
+  const { open } = state.setupModal;
+  const { setup } = state;
+  const settings = setup.complete;
+  const levelSteps = setup.level === 2 ? ['Agent level', 'Agents'] : ['Agent level'];
+  const steps = settings ? (levels ? [...SETTINGS_STEPS, ...levelSteps] : SETTINGS_STEPS) : SETUP_STEPS;
+  const step = Math.min(state.setupModal.step, steps.length - 1);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') actions.closeSetup();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, actions]);
+
+  if (!open) return null;
+
+  const last = step === steps.length - 1;
+  const canContinue = step === 0 ? setup.emailConnected : step === 1 ? setup.portals.length > 0 : true;
+  const blocker =
+    step === 0 ? 'Connect the clinic inbox to continue.' : step === 1 ? 'Connect at least one portal to continue.' : '';
+
+  const finish = () => {
+    if (!settings) actions.patchSetup({ complete: true });
+    actions.closeSetup();
+  };
+
+  return createPortal(
+    <div className="fixed inset-0 z-[10010] flex items-center justify-center bg-black/40 p-6">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={settings ? 'Agent settings' : 'Set up the authorization agent'}
+        data-tour="setup-modal"
+        className="flex max-h-full w-[580px] flex-col overflow-hidden rounded-2xl bg-white shadow-[0px_16px_48px_rgba(0,0,0,0.24)]"
+      >
+        <header className="flex shrink-0 items-center gap-2.5 px-5 pb-3 pt-4">
+          <AgentMark size={24} />
+          <h2 className="flex-1 text-base font-medium text-text-primary">
+            {settings ? 'Agent settings' : 'Set up the authorization agent'}
+          </h2>
+          <button
+            type="button"
+            onClick={actions.closeSetup}
+            aria-label="Close"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-text-secondary hover:bg-surface-variant"
+          >
+            <X className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        </header>
+
+        <nav aria-label="Setup steps" className="flex shrink-0 gap-2 px-5 pb-4">
+          {steps.map((label, index) => {
+            const reachable = settings || index <= step;
+            return (
+              <button
+                key={label}
+                type="button"
+                disabled={!reachable}
+                aria-current={index === step ? 'step' : undefined}
+                onClick={() => actions.setSetupStep(index)}
+                className="flex min-w-0 flex-1 flex-col gap-1.5 text-left disabled:cursor-default"
+              >
+                <span className={`h-1 rounded-full ${index <= step ? 'bg-primary' : 'bg-black/10'}`} />
+                <span
+                  className={`text-xs ${
+                    index === step ? 'font-medium text-primary' : reachable ? 'text-text-primary' : 'text-text-secondary'
+                  }`}
+                >
+                  {index + 1}. {label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+          {step === 0 && <InboxesStep />}
+          {step === 1 && <PortalsStep />}
+          {step === 2 && <PayerRulesStep />}
+          {step === LEVEL_STEP && <LevelStep />}
+          {step === AGENTS_STEP && <AgentsStep />}
+        </div>
+
+        <footer className="flex shrink-0 items-center gap-3 border-t border-outline px-5 py-3">
+          {settings && (
+            <button
+              type="button"
+              onClick={() => {
+                actions.patchSetup({ complete: false });
+                actions.closeSetup();
+              }}
+              className="text-[13px] font-medium text-[#b3261e] hover:underline"
+            >
+              Turn the agent off
+            </button>
+          )}
+          {!settings && !canContinue && <p className="text-xs text-text-secondary">{blocker}</p>}
+          <span className="flex-1" />
+          {step > 0 && (
+            <button type="button" onClick={() => actions.setSetupStep(step - 1)} className={SECONDARY_BUTTON}>
+              Back
+            </button>
+          )}
+          {last ? (
+            <button type="button" data-tour="setup-finish" onClick={finish} className={PRIMARY_BUTTON}>
+              {settings ? 'Done' : 'Turn the agent on'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-tour="setup-next"
+              disabled={!canContinue}
+              onClick={() => actions.setSetupStep(step + 1)}
+              className={PRIMARY_BUTTON}
+            >
+              Continue
+            </button>
+          )}
+        </footer>
+      </div>
+    </div>,
+    document.body,
+  );
+}

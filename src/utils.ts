@@ -18,6 +18,32 @@ export type GroupingKey =
 
 export type GroupOrderField = 'default' | 'count' | 'state' | 'status';
 
+const LOADED_AT = Date.now();
+
+/**
+ * When the record moved into its current state. Seed records carry no time, so each gets a steady one
+ * between 6 and 70 hours before the page loaded.
+ */
+export function stateSinceFor(record: AuthRecord): string {
+  if (record.stateChangedAt) return record.stateChangedAt;
+  let seed = 0;
+  for (const char of `state:${record.id}`) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
+  // Ids are short and sequential, so mix the bits or every record lands within a few minutes.
+  seed ^= seed >>> 16;
+  seed = Math.imul(seed, 0x85ebca6b);
+  seed ^= seed >>> 13;
+  seed = Math.imul(seed, 0xc2b2ae35);
+  seed = (seed ^ (seed >>> 16)) >>> 0;
+  const minutes = 6 * 60 + (seed % (64 * 60));
+  return new Date(LOADED_AT - minutes * 60_000).toISOString();
+}
+
+export function formatStateSince(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
 function groupingKey(record: AuthRecord, grouping: GroupingKey) {
   switch (grouping) {
     case 'none':
@@ -60,6 +86,8 @@ export function groupRecords(
   grouping: GroupingKey = 'patient',
   groupOrder: GroupOrderField = 'default',
   groupDir: 'asc' | 'desc' = 'asc',
+  /** Keeps groups in the order their first record appears, so a row sort carries across groups. */
+  followRecordOrder = false,
 ): PatientGroup[] {
   const map = new Map<string, AuthRecord[]>();
   const order: string[] = [];
@@ -74,7 +102,7 @@ export function groupRecords(
   }
 
   const sorted =
-    grouping === 'none'
+    grouping === 'none' || (followRecordOrder && groupOrder === 'default')
       ? order
       : [...order].sort((a, b) => {
           const left = map.get(a)!;
