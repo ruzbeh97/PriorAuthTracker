@@ -17,6 +17,7 @@ import {
   House,
   Inbox,
   PackagePlus,
+  RotateCcw,
   Settings,
   ShieldCheck,
   Sprout,
@@ -117,17 +118,29 @@ function PrototypeVersionPicker() {
 
   return (
     <div className="pb-2">
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen(true)}
-        className="flex h-7 w-full items-center gap-2 rounded-lg border border-black/15 bg-white px-2 text-[12px] text-shell-fg transition-colors hover:bg-black/5"
-      >
-        <span className="text-shell-fg-subtle">Version</span>
-        <span className="font-medium">{version}</span>
-        <ChevronUp className="ml-auto h-3.5 w-3.5 text-shell-fg-subtle" strokeWidth={1.75} />
-      </button>
+      <div className="flex gap-1.5">
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => setOpen(true)}
+          className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-lg border border-black/15 bg-white px-2 text-[12px] text-shell-fg transition-colors hover:bg-black/5"
+        >
+          <span className="text-shell-fg-subtle">Version</span>
+          <span className="truncate font-medium">{version}</span>
+          <ChevronUp className="ml-auto h-3.5 w-3.5 shrink-0 text-shell-fg-subtle" strokeWidth={1.75} />
+        </button>
+        {/* Every page load clears the prototype's stored work (see resetOnLoad.ts), so a reload is a restart. */}
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          title="Restart the prototype from scratch"
+          aria-label="Restart the prototype from scratch"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-black/15 bg-white text-shell-fg-subtle transition-colors hover:bg-black/5 hover:text-shell-fg"
+        >
+          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+        </button>
+      </div>
 
       {open && (
         <div className="fixed inset-0 z-50" onClick={() => setOpen(false)}>

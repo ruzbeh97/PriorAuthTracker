@@ -43,8 +43,8 @@ export default function PreferencesPage() {
     setEditorDraft(null)
   }
 
-  // Mirror every row change into storage so snippets survive a refresh no matter which
-  // path changed them (save, duplicate, delete, reorder).
+  // Mirror every row change into storage, where the visit note reads snippets, no matter
+  // which path changed them (save, duplicate, delete, reorder).
   useEffect(() => {
     saveRows(rows)
   }, [rows])
