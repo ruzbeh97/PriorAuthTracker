@@ -83,6 +83,8 @@ export interface Phase {
   id: 'build' | 'review' | 'submit' | 'payer' | 'done';
   /** Matches the progress track on a request's page. */
   label: string;
+  /** Plain-language name for the main page, where the count stands beside it. */
+  title: string;
   /** Who moves a request through this phase. */
   owner: AgentId | 'you';
   /** The agent whose page lists the phase's requests. */
@@ -91,17 +93,18 @@ export interface Phase {
 }
 
 export const PHASES: Phase[] = [
-  { id: 'build', label: 'Build', owner: 'drafting', agent: 'drafting', stages: ['assembling', 'needs_info'] },
-  { id: 'review', label: 'Review', owner: 'you', agent: 'drafting', stages: ['draft_ready'] },
-  { id: 'submit', label: 'Submit', owner: 'drafting', agent: 'drafting', stages: ['submitting', 'blocked'] },
+  { id: 'build', label: 'Build', title: 'Being prepared', owner: 'drafting', agent: 'drafting', stages: ['assembling', 'needs_info'] },
+  { id: 'review', label: 'Review', title: 'Ready for you', owner: 'you', agent: 'drafting', stages: ['draft_ready'] },
+  { id: 'submit', label: 'Submit', title: 'Being sent', owner: 'drafting', agent: 'drafting', stages: ['submitting', 'blocked'] },
   {
     id: 'payer',
     label: 'Payer',
+    title: 'With the payer',
     owner: 'response',
     agent: 'response',
     stages: ['awaiting_payer', 'confirm_update', 'denied', 'p2p_requested'],
   },
-  { id: 'done', label: 'Done', owner: 'response', agent: 'response', stages: ['approved'] },
+  { id: 'done', label: 'Done', title: 'Approved', owner: 'response', agent: 'response', stages: ['approved'] },
 ];
 
 /** Where a stage sits on the five-step track. Watched authorizations are past the end of it. */
@@ -141,24 +144,24 @@ export function phaseNote(phase: Phase, counts: StageCounts): string {
   const notes: string[] = [];
   switch (phase.id) {
     case 'build':
-      if (counts.assembling > 0) notes.push(`${counts.assembling} building now`);
-      if (counts.needs_info > 0) notes.push(`${counts.needs_info} waiting on a provider`);
-      return notes.join(' · ') || 'Nothing being built';
+      if (counts.assembling > 0) notes.push(`${counts.assembling} being drafted now`);
+      if (counts.needs_info > 0) notes.push(`${counts.needs_info} waiting on the provider for information`);
+      return notes.join(' · ') || 'Nothing being prepared';
     case 'review':
-      return counts.draft_ready > 0 ? 'Waiting for your approval' : 'No drafts waiting';
+      return counts.draft_ready > 0 ? 'Drafts waiting for your approval' : 'No drafts waiting';
     case 'submit':
-      if (counts.submitting > 0) notes.push(`${counts.submitting} in the portal now`);
-      if (counts.blocked > 0) notes.push(`${counts.blocked} stopped for you`);
-      return notes.join(' · ') || 'Nothing going out';
+      if (counts.submitting > 0) notes.push(`${counts.submitting} being entered in the payer portal`);
+      if (counts.blocked > 0) notes.push(`${counts.blocked} stopped and need you`);
+      return notes.join(' · ') || 'Nothing being sent';
     case 'payer': {
       const yours = counts.denied + counts.confirm_update;
-      if (counts.awaiting_payer > 0) notes.push(`${counts.awaiting_payer} awaiting a decision`);
-      if (yours > 0) notes.push(`${yours} for you`);
+      if (counts.awaiting_payer > 0) notes.push(`${counts.awaiting_payer} waiting for a decision`);
+      if (yours > 0) notes.push(`${yours} need you`);
       if (counts.p2p_requested > 0) notes.push(`${counts.p2p_requested} peer-to-peer`);
       return notes.join(' · ') || 'Nothing with payers';
     }
     default:
-      return 'Approved and recorded';
+      return 'Approved and saved to the tracker';
   }
 }
 

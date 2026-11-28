@@ -106,7 +106,7 @@ function Pipeline({ counts, onOpenAgent }: { counts: StageCounts; onOpenAgent: O
               </span>
               <span className="flex items-baseline gap-2">
                 <span className="text-[28px] leading-9 tabular-nums text-text-primary">{total}</span>
-                <span className="text-sm font-medium text-text-primary">{phase.label}</span>
+                <span className="text-sm font-medium text-text-primary">{phase.title}</span>
               </span>
               <span className="line-clamp-2 text-xs leading-4 text-text-secondary">{phaseNote(phase, counts)}</span>
             </button>
@@ -125,9 +125,9 @@ function Pipeline({ counts, onOpenAgent }: { counts: StageCounts; onOpenAgent: O
         </span>
         <span className="flex items-baseline gap-2">
           <span className="text-[28px] leading-9 tabular-nums text-text-secondary">{counts.monitoring}</span>
-          <span className="text-sm font-medium text-text-secondary">Watching</span>
+          <span className="text-sm font-medium text-text-secondary">Active approvals</span>
         </span>
-        <span className="line-clamp-2 text-xs leading-4 text-text-secondary">Utilization and end dates</span>
+        <span className="line-clamp-2 text-xs leading-4 text-text-secondary">Agent tracks visits used and end dates</span>
       </button>
     </section>
   );
