@@ -11,7 +11,7 @@ import { applyFilters, EMPTY_FILTERS, isFiltersEmpty } from './FilterPanel';
 import type { Filters } from './FilterPanel';
 import BulkActions from './BulkActions';
 import AuthDetailPanel from './AuthDetailPanel';
-import { hasAgentCasePage, hasAgentDashboard, usePrototypeVersion } from '../prototypeVersion';
+import { hasAgentCasePage, hasAgentDashboard, hasAgentToday, usePrototypeVersion } from '../prototypeVersion';
 import { OPEN_CREATE_AUTH_EVENT } from './CreateAuthDrawer';
 import type { AuthRecord, AuthState, TimelineEntry } from '../types';
 import { migrateAuthState } from '../types';
@@ -24,12 +24,18 @@ import { useAgent } from '../agent/agentStore';
 import { agentUpdateLanded, applyAgentUpdates } from '../agent/records';
 import { bucketFor } from '../agent/scripts';
 import AuthPackagePage from '../cart/AuthPackagePage';
-import AgentCasePage from '../agent2/AgentCasePage';
+import AgentCasePage, { type DecisionHandlers } from '../agent2/AgentCasePage';
 import AgentDashboard, { AgentViewSwitch } from '../agent3/AgentDashboard';
 import type { DashboardView } from '../agent3/model';
+import { attentionFor } from '../agent4/attention';
+import { BriefCard } from '../agent4/Brief';
+import { Standing, TodayStatusCell } from '../agent4/parts';
+import { bookedVisits, onDay } from '../agent4/schedule';
+import TodayPage from '../agent4/TodayPage';
+import { INITIAL_TODAY, TODAY_HOME, markDone, type TodayView } from '../agent4/view';
 import { initialPackage, type PackageState, type PackageUpdate, type PortalSubmission } from '../cart/packageState';
 import { AgentStatusCell, AgentTrackerHeader } from '../agent/TrackerAgent';
-import type { RecordUpdate } from '../agent/types';
+import type { AgentCase, RecordUpdate } from '../agent/types';
 
 // Agent edits to note-driven authorizations are handed to the app shell once. The shell keeps
 // those records, so replaying an edit after the tracker remounts would undo later changes.
@@ -652,6 +658,9 @@ export default function PriorAuthTracker2({
   const [tableCollapsed, setTableCollapsed] = useState(false);
   // Agent 3 opens on the agents dashboard. The table is the other half of the same page.
   const [dashboardView, setDashboardView] = useState<DashboardView>({ kind: 'home' });
+  // Agent 4 opens on Today instead. What is open there outlives a trip to a request's page or the table.
+  const today = hasAgentToday(version);
+  const [todayView, setTodayView] = useState<TodayView>(INITIAL_TODAY);
   const [displayOpen, setDisplayOpen] = useState(false);
   const [orderBy, setOrderBy] = useState<OrderField>('startDate');
   const [orderDir, setOrderDir] = useState<'asc' | 'desc'>('desc');
@@ -690,13 +699,28 @@ export default function PriorAuthTracker2({
   const agentActions = agent.actions;
   const agentLog = agent.state.recordLog;
   const agentCases = agent.state.cases;
-  const agentFilter = agentOn ? agent.state.filter : null;
+  // Agent 4 has no queue cards above its table to filter with, so a filter left on in another version is ignored there.
+  const agentFilter = agentOn && !today ? agent.state.filter : null;
   const agentFocus = agent.state.focus;
 
   // Every record in the tracker needs authorization, so the agent takes each one on.
   useEffect(() => {
     if (agentOn) agentActions.ensureCases(records);
   }, [agentOn, agentActions, records]);
+
+  // Agent 4's agents read the schedule as well, so they know which visits an approval has to cover.
+  // The other versions' agents do not, and forget what they saw if the version changes mid-session.
+  useEffect(() => {
+    if (!agentOn) return;
+    agentActions.observeVisits(
+      Object.fromEntries(
+        records.map((record) => {
+          const [next] = today ? bookedVisits(record) : [];
+          return [record.id, next ? onDay(next) : null];
+        }),
+      ),
+    );
+  }, [agentOn, today, agentActions, records]);
 
   // The agent writes to records the way a person would: fields, a note, and an activity entry.
   const appliedAgentUpdates = useRef(new Set<string>());
@@ -740,16 +764,32 @@ export default function PriorAuthTracker2({
   const [seenAgentFocus, setSeenAgentFocus] = useState<typeof agentFocus>(null);
   if (agentFocus !== seenAgentFocus) {
     setSeenAgentFocus(agentFocus);
-    if (agentFocus) setSelectedRecordId(agentFocus.recordId);
+    if (agentFocus) {
+      const { recordId } = agentFocus;
+      if (today && agentCases[recordId]) {
+        // In Agent 4 a request opens in Today, where what it needs is spelled out. A request whose
+        // own page is already on screen stays where it is.
+        if (selectedRecordId !== recordId) {
+          setSelectedRecordId(null);
+          setDashboardView({ kind: 'home' });
+        }
+        setTodayView((before) => ({ ...before, selected: recordId }));
+      } else {
+        setSelectedRecordId(recordId);
+      }
+    }
   }
   useEffect(() => {
     if (agentFocus) agentActions.consumeFocus();
   }, [agentFocus, agentActions]);
 
+  // The tutorial follows along with whichever request is on screen: on its own page, or open in Today.
+  const todayOnScreen = today && dashboardView.kind !== 'table';
+  const openRecordId = selectedRecordId ?? (todayOnScreen ? todayView.selected : null);
   useEffect(() => {
-    agentActions.setOpenRecord(selectedRecordId);
+    agentActions.setOpenRecord(openRecordId);
     return () => agentActions.setOpenRecord(null);
-  }, [agentActions, selectedRecordId]);
+  }, [agentActions, openRecordId]);
 
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
@@ -1138,6 +1178,17 @@ export default function PriorAuthTracker2({
   const allSelected = filteredRecords.length > 0 && selectedIds.size === filteredRecords.length;
   const someSelected = selectedIds.size > 0 && !allSelected;
 
+  // In Agent 4 a request's page opens with the same brief Today gives: what happened, what it means, what to do.
+  const renderBrief = (agentCase: AgentCase, record: AuthRecord, handlers: DecisionHandlers) => {
+    const item = attentionFor(record, agentCase, agent.state, agent.level, agent.proactive);
+    return <BriefCard item={item} handlers={handlers} onActed={() => setTodayView((before) => markDone(before, item))} />;
+  };
+  // Its header says whose turn it is, the way the Today list does. A request the agents hold keeps its stage chip.
+  const renderStanding = (agentCase: AgentCase, record: AuthRecord) => {
+    const item = attentionFor(record, agentCase, agent.state, agent.level, agent.proactive);
+    return item.section === 'track' ? null : <Standing item={item} />;
+  };
+
   if (hasAgentCasePage(version) && selectedRecord) {
     return (
       <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
@@ -1150,6 +1201,23 @@ export default function PriorAuthTracker2({
           onAddNote={handleAddNote}
           onDeleteNote={handleDeleteNote}
           onBack={() => { setSelectedRecordId(null); setTableCollapsed(false); }}
+          backLabel={todayOnScreen ? 'Back to Today' : undefined}
+          renderDecision={today ? renderBrief : undefined}
+          renderStatus={today ? renderStanding : undefined}
+        />
+      </main>
+    );
+  }
+
+  if (todayOnScreen) {
+    return (
+      <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
+        <TodayPage
+          records={dashboardRecords}
+          view={todayView}
+          onViewChange={setTodayView}
+          onOpenTable={() => setDashboardView({ kind: 'table' })}
+          onOpenRecord={setSelectedRecordId}
         />
       </main>
     );
@@ -1199,12 +1267,16 @@ export default function PriorAuthTracker2({
 
       {!isDetailOpen && (
       <>
-      {hasAgentDashboard(version) && (
+      {(hasAgentDashboard(version) || today) && (
         <div className="flex items-center px-4 pt-3">
-          <AgentViewSwitch view="table" onChange={(next) => next === 'agents' && setDashboardView({ kind: 'home' })} />
+          <AgentViewSwitch
+            view="table"
+            home={today ? TODAY_HOME : undefined}
+            onChange={(next) => next === 'agents' && setDashboardView({ kind: 'home' })}
+          />
         </div>
       )}
-      {agent.enabled && <AgentTrackerHeader records={baseFilteredRecords} />}
+      {agent.enabled && <AgentTrackerHeader records={baseFilteredRecords} cards={!today} />}
 
       {/* Scorecards */}
       {!agentOn && (
@@ -1670,7 +1742,7 @@ export default function PriorAuthTracker2({
 
                       {agentOn && (
                       <td className="px-4 py-2 w-[250px]">
-                        <AgentStatusCell recordId={record.id} />
+                        {today ? <TodayStatusCell record={record} /> : <AgentStatusCell recordId={record.id} />}
                       </td>
                       )}
 

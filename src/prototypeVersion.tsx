@@ -3,8 +3,9 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 // "Agent" starts as a copy of P1: every check in the app is `=== 'P00'`, so it takes the P1 path.
 // "Agent 2" is a duplicate of Agent, so the two can change separately later.
 // "Agent 3" is Agent 2 with the agents dashboard as the main page.
+// "Agent 4" is Agent 3 with the Today page as the main page: what needs attention, why, and what to do.
 // "Shopping Cart" is a duplicate of P1.
-export const PROTOTYPE_VERSIONS = ['P00', 'P0', 'P1', 'Shopping Cart', 'Agent', 'Agent 2', 'Agent 3'] as const;
+export const PROTOTYPE_VERSIONS = ['P00', 'P0', 'P1', 'Shopping Cart', 'Agent', 'Agent 2', 'Agent 3', 'Agent 4'] as const;
 
 export type PrototypeVersion = (typeof PROTOTYPE_VERSIONS)[number];
 
@@ -16,18 +17,26 @@ const EDITION_EVENT = 'prior-auth:prototype-version';
 const SELECTED_KEY = 'prior-auth:prototype-version-selected';
 
 /** True for the agent prototypes. */
-export function isAgentEdition(version: PrototypeVersion): version is 'Agent' | 'Agent 2' | 'Agent 3' {
-  return version === 'Agent' || version === 'Agent 2' || version === 'Agent 3';
+export function isAgentEdition(version: PrototypeVersion): version is 'Agent' | 'Agent 2' | 'Agent 3' | 'Agent 4' {
+  return version === 'Agent' || version === 'Agent 2' || version === 'Agent 3' || version === 'Agent 4';
 }
 
 /** Agent 2 and later open a request on its own page, show the agent's browser, and offer agent levels. */
 export function hasAgentCasePage(version: PrototypeVersion): boolean {
-  return version === 'Agent 2' || version === 'Agent 3';
+  return version === 'Agent 2' || version === 'Agent 3' || version === 'Agent 4';
 }
 
 /** Agent 3 opens on the agents dashboard, with the authorization table one click away. */
 export function hasAgentDashboard(version: PrototypeVersion): boolean {
   return version === 'Agent 3';
+}
+
+/**
+ * Agent 4 opens on the Today page. There the agents also look ahead: they flag visits and approvals
+ * at risk, check coverage before asking for a review, and finish steps that need no judgment.
+ */
+export function hasAgentToday(version: PrototypeVersion): boolean {
+  return version === 'Agent 4';
 }
 
 /** The edition the chart package should render for a tracker version. */

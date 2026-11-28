@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
-import { hasAgentCasePage, isAgentEdition, usePrototypeVersion } from '../prototypeVersion';
+import { hasAgentCasePage, hasAgentToday, isAgentEdition, usePrototypeVersion } from '../prototypeVersion';
 import type { TaskRow } from '../tasks';
 import {
   AGENT_TASK_EVENT,
   AgentContext,
   agentReducer,
-  autoSubmits,
   caseTimerDelay,
   caseTimerKey,
   initialAgentState,
   saveSetup,
+  sendsUnreviewed,
   type AgentActions,
 } from './agentStore';
 import { AGENT_NAME, authDate } from './scripts';
@@ -35,6 +35,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(agentReducer, undefined, initialAgentState);
   const on = enabled && state.setup.complete;
   const levels = hasAgentCasePage(version);
+  // Agent 4's agents look ahead and finish steps that need no judgment.
+  const proactive = hasAgentToday(version);
   // The tutorial teaches review and approval, so it always runs at level 2.
   const level = levels && !state.tutorial.active ? state.setup.level : 2;
 
@@ -65,16 +67,26 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     };
 
     for (const agentCase of Object.values(state.cases)) {
-      const key = caseTimerKey(agentCase, on && autoSubmits(agentCase, level, state.setup));
+      const key = caseTimerKey(agentCase, on && sendsUnreviewed(agentCase, level, state.setup, proactive));
       if (!key) continue;
       schedule(`case:${key}`, caseTimerDelay(agentCase), () =>
-        dispatch({ type: 'case/tick', recordId: agentCase.recordId, key, level, paced, now: nowIso(), uid: uid() }),
+        dispatch({
+          type: 'case/tick',
+          recordId: agentCase.recordId,
+          key,
+          level,
+          // With no browser on the Today page to watch, a submission Autopilot starts runs at full speed.
+          paced: paced && !proactive,
+          now: nowIso(),
+          uid: uid(),
+        }),
       );
     }
     for (const [threadId, sentAt] of Object.entries(state.smsPending)) {
       const key = `${threadId}:${sentAt}`;
       schedule(`sms:${key}`, SMS_REPLY_DELAY, () =>
-        dispatch({ type: 'sms/reply', threadId, key, now: nowIso(), uid: uid() }),
+        // On Assist nothing reaches the tracker without a person, so the move waits for one there.
+        dispatch({ type: 'sms/reply', threadId, key, auto: proactive && level >= 2, now: nowIso(), uid: uid() }),
       );
     }
     for (const toast of state.toasts) {
@@ -86,7 +98,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(handle);
       timers.current.delete(key);
     }
-  }, [state.cases, state.smsPending, state.toasts, state.setup, on, level, paced]);
+  }, [state.cases, state.smsPending, state.toasts, state.setup, on, level, paced, proactive]);
 
   useEffect(() => {
     const pending = timers.current;
@@ -101,25 +113,27 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!on) return;
     for (const agentCase of Object.values(state.cases)) {
-      const task = agentCase.task;
-      if (!task || sentTasks.current.has(task.id)) continue;
-      sentTasks.current.add(task.id);
-      const row: TaskRow = {
-        id: task.id,
-        name: task.name,
-        assignedTo: task.assignedTo,
-        assigneeKind: 'person',
-        assignedBy: AGENT_NAME,
-        patient: agentCase.snapshot.patientName,
-        priority: 'High',
-        status: 'Not Started',
-        dueDate: authDate(3),
-        type: 'Need Prior Authorization',
-        fax: '',
-        attachment: '',
-        uploadedFile: false,
-      };
-      window.dispatchEvent(new CustomEvent(AGENT_TASK_EVENT, { detail: row }));
+      // A request can carry the agent's own task and one the authorizer asked it to route.
+      for (const task of [agentCase.task, agentCase.sideTask]) {
+        if (!task || sentTasks.current.has(task.id)) continue;
+        sentTasks.current.add(task.id);
+        const row: TaskRow = {
+          id: task.id,
+          name: task.name,
+          assignedTo: task.assignedTo,
+          assigneeKind: 'person',
+          assignedBy: AGENT_NAME,
+          patient: agentCase.snapshot.patientName,
+          priority: 'High',
+          status: 'Not Started',
+          dueDate: authDate(3),
+          type: 'Need Prior Authorization',
+          fax: '',
+          attachment: '',
+          uploadedFile: false,
+        };
+        window.dispatchEvent(new CustomEvent(AGENT_TASK_EVENT, { detail: row }));
+      }
     }
   }, [on, state.cases]);
 
@@ -133,7 +147,40 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       setTutorialStep: (step) => dispatch({ type: 'tutorial/step', step }),
       endTutorial: () => dispatch({ type: 'tutorial/end' }),
       ensureCases: (records) => dispatch({ type: 'cases/ensure', records, now: nowIso() }),
-      approve: (recordId) => dispatch({ type: 'case/approve', recordId, paced, now: nowIso(), uid: uid() }),
+      observeVisits: (visits) => dispatch({ type: 'cases/observe', visits }),
+      approve: (recordId, options) =>
+        dispatch({
+          type: 'case/approve',
+          recordId,
+          paced: options?.paced ?? paced,
+          memberId: options?.memberId,
+          answer: options?.answer,
+          now: nowIso(),
+          uid: uid(),
+        }),
+      extend: (recordId, request, options) =>
+        dispatch({
+          type: 'case/extend',
+          recordId,
+          request,
+          pending: options.pending === true,
+          said: options.said,
+          now: nowIso(),
+          uid: uid(),
+        }),
+      delegate: (recordId, order) =>
+        dispatch({
+          type: 'case/delegate',
+          recordId,
+          said: order.said,
+          did: order.did,
+          note: order.note,
+          recordNote: order.recordNote,
+          task: order.task,
+          live: order.live === true,
+          now: nowIso(),
+          uid: uid(),
+        }),
       markSubmitted: (recordId, reference) =>
         dispatch({ type: 'case/mark-submitted', recordId, reference, now: nowIso(), uid: uid() }),
       confirmUpdate: (recordId) => dispatch({ type: 'case/confirm-update', recordId, now: nowIso(), uid: uid() }),
@@ -171,8 +218,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ enabled, on, level, levels, state, actions }),
-    [enabled, on, level, levels, state, actions],
+    () => ({ enabled, on, level, levels, proactive, state, actions }),
+    [enabled, on, level, levels, proactive, state, actions],
   );
 
   return <AgentContext.Provider value={value}>{children}</AgentContext.Provider>;

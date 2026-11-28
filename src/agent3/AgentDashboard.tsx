@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { ArrowRight, ChevronRight, LayoutDashboard, Plus, Table2 } from 'lucide-react';
+import { ArrowRight, ChevronRight, LayoutDashboard, Plus, Table2, type LucideIcon } from 'lucide-react';
 import type { AuthRecord } from '../types';
 import { OPEN_CREATE_AUTH_EVENT } from '../components/CreateAuthDrawer';
 import AgentCharacter, { WaitingWaterCharacter, WritingFlameCharacter } from '../agent/AgentCharacter';
@@ -42,22 +42,26 @@ import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_BUTTON } from './styles';
 type OpenAgent = (agent: AgentId, stages: AgentStage[] | null) => void;
 type OpenRecord = (recordId: string) => void;
 
-const VIEWS = [
-  { id: 'agents' as const, label: 'Agents', Icon: LayoutDashboard },
-  { id: 'table' as const, label: 'All authorizations', Icon: Table2 },
-];
+const AGENTS_HOME = { label: 'Agents', Icon: LayoutDashboard };
 
-/** Switches the main page between the agents dashboard and the authorization table. */
+/** Switches the main page between its home view and the authorization table. */
 export function AgentViewSwitch({
   view,
   onChange,
+  home = AGENTS_HOME,
 }: {
   view: 'agents' | 'table';
   onChange: (view: 'agents' | 'table') => void;
+  /** The home view's tab. The agents dashboard unless an edition opens on something else. */
+  home?: { label: string; Icon: LucideIcon };
 }) {
+  const views = [
+    { id: 'agents' as const, ...home },
+    { id: 'table' as const, label: 'All authorizations', Icon: Table2 },
+  ];
   return (
     <div role="tablist" aria-label="Prior authorization view" className="inline-flex h-8 shrink-0 items-center rounded-full bg-[#eceef6] p-0.5">
-      {VIEWS.map(({ id, label, Icon }) => (
+      {views.map(({ id, label, Icon }) => (
         <button
           key={id}
           type="button"

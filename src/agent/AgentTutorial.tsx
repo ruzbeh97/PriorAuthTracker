@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Check, MousePointerClick } from 'lucide-react';
-import { hasAgentDashboard, usePrototypeVersion } from '../prototypeVersion';
+import { hasAgentDashboard, hasAgentToday, usePrototypeVersion } from '../prototypeVersion';
 import { useAgent, type AgentActions } from './agentStore';
 import { firstName, portalById } from './scripts';
 import type { AgentState } from './types';
@@ -12,6 +12,11 @@ const DEMO_RECORD = 'cpt-2';
 const FIRST_TOUR_STEP = 2;
 const LAST_STEP = 11;
 const TOUR_LENGTH = LAST_STEP - FIRST_TOUR_STEP;
+/** On the Today page the text is sent from the request itself, which saves the trip to the inbox. */
+const TODAY_TOUR_LENGTH = TOUR_LENGTH - 1;
+
+/** Where the tour starts: the table's queue, the Agent 3 dashboard, or the Agent 4 Today page. */
+type TourHome = 'table' | 'dashboard' | 'today';
 const POPOVER_WIDTH = 320;
 const GAP = 14;
 const PAD = 6;
@@ -53,8 +58,11 @@ function sameBox(a: Box | null, b: Box | null): boolean {
   return a.top === b.top && a.left === b.left && a.width === b.width && a.height === b.height;
 }
 
-/** Follows an element's position on screen, since tables scroll and panels slide in. */
-function useBox(selector: string | null): Box | null {
+/**
+ * Follows an element's position on screen, since tables scroll and panels slide in.
+ * `roomy` is for pages whose targets can be as large as the window, which the Today page's are.
+ */
+function useBox(selector: string | null, roomy = false): Box | null {
   const [found, setFound] = useState<{ selector: string; box: Box | null } | null>(null);
 
   useEffect(() => {
@@ -67,8 +75,12 @@ function useBox(selector: string | null): Box | null {
       const visible = !!rect && rect.width > 0 && rect.height > 0;
       if (element && visible && !scrolled) {
         scrolled = true;
+        // A target too tall to fit, like a whole section of a list, is best shown from its start.
+        // Centring it would scroll its heading away.
+        const fromStart =
+          roomy && rect.height > window.innerHeight * 0.6 && rect.top >= 0 && rect.top < window.innerHeight / 2;
         const offscreen = rect.bottom > window.innerHeight || rect.top < 0;
-        if (offscreen) element.scrollIntoView({ block: 'center' });
+        if (offscreen && !fromStart) element.scrollIntoView({ block: 'center' });
       }
       const box = visible ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height } : null;
       setFound((current) =>
@@ -78,7 +90,7 @@ function useBox(selector: string | null): Box | null {
     };
     frame = window.requestAnimationFrame(measure);
     return () => window.cancelAnimationFrame(frame);
-  }, [selector]);
+  }, [selector, roomy]);
 
   return found && found.selector === selector ? found.box : null;
 }
@@ -101,7 +113,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function popoverStyle(box: Box, preferred: Placement): CSSProperties {
+function popoverStyle(box: Box, preferred: Placement, roomy = false): CSSProperties {
   const viewportWidth = window.innerWidth;
   const viewportHeight = window.innerHeight;
   const fits: Record<Placement, boolean> = {
@@ -112,6 +124,19 @@ function popoverStyle(box: Box, preferred: Placement): CSSProperties {
   };
   const order: Placement[] = [preferred, 'left', 'right', 'bottom', 'top'];
   const placement = order.find((option) => fits[option]) ?? preferred;
+  if (roomy && !fits[placement]) {
+    // A target as large as the window leaves no side to sit on, and the popover would land off screen.
+    // Sit over the target's lower right corner instead, where a list or a page keeps the least.
+    const room: Record<Placement, number> = {
+      left: box.left - GAP,
+      right: viewportWidth - (box.left + box.width + GAP),
+      bottom: viewportHeight - (box.top + box.height + GAP),
+      top: box.top - GAP,
+    };
+    const sideways = placement === 'left' || placement === 'right';
+    const large = box.width > viewportWidth * 0.6 && box.height > viewportHeight * 0.5;
+    if (large && room[placement] < (sideways ? POPOVER_WIDTH : 120)) return { bottom: 16, right: 16 };
+  }
   const centeredLeft = clamp(box.left + box.width / 2 - POPOVER_WIDTH / 2, 8, viewportWidth - POPOVER_WIDTH - 8);
   const centeredTop = clamp(box.top + box.height / 2, 150, Math.max(150, viewportHeight - 150));
 
@@ -280,19 +305,116 @@ function setupCoach(state: AgentState): Coach | null {
   return null;
 }
 
-/** `dashboard` is the Agent 3 main page, where the queue is a panel to read and not a filter to click. */
-function tourCoach(state: AgentState, actions: AgentActions, dashboard: boolean): Coach | null {
+/**
+ * The Today page tells the same story in its own places: the list ranks what needs the authorizer,
+ * and the request that is open explains itself and carries its own actions.
+ */
+function todayCoach(
+  step: number,
+  state: AgentState,
+  actions: AgentActions,
+  base: { label: string; next: () => void; reopen: NonNullable<Coach['recover']> },
+): Coach | null {
+  const demo = state.cases[DEMO_RECORD];
+  if (!demo) return null;
+  const { label, next, reopen } = base;
+  const patient = demo.snapshot.patientName;
+  const first = firstName(patient);
+  const payer = demo.snapshot.payerName;
+
+  switch (step) {
+    case 2:
+      return {
+        label,
+        title: 'Start here: what needs you today',
+        body: 'The agents watch every authorization and rank the ones that need you by what happens if they wait. Everything else is on track, further down.',
+        target: tour('agent-card-needs-you'),
+        placement: 'right',
+        dim: true,
+        next,
+      };
+    case 3:
+      return {
+        label,
+        title: 'Open a request the agent drafted',
+        body: `${patient}'s ${payer} request is ready for your review.`,
+        target: tour(`agent-row-${DEMO_RECORD}`),
+        placement: 'right',
+        dim: true,
+        action: `Click ${first}'s row`,
+        recover: reopen,
+      };
+    case 4:
+      return {
+        label,
+        title: 'Every request reads the same way',
+        body: `What happened, what it means, and what you can do. Here the agent matched each ${payer} criterion to the chart and built the packet. Nothing has been sent.`,
+        target: tour('agent-case'),
+        placement: 'left',
+        dim: true,
+        next,
+        recover: reopen,
+      };
+    case 7:
+      return {
+        label,
+        title: `${payer} replied by email`,
+        body: 'The agent read it, recorded the authorization number and dates on the tracker, and brought the request back to you with the original attached.',
+        target: tour('agent-source'),
+        placement: 'left',
+        dim: true,
+        action: 'Click the email to see the original',
+        recover: reopen,
+      };
+    case 8:
+      return {
+        label,
+        title: 'The original, with what the agent read',
+        body: 'Its reading sits above the payer’s own words, so you can check it. Faxes and voicemails open the same way, and they are all in your inbox, here in Air.',
+        target: tour('comm-panel'),
+        placement: 'left',
+        dim: true,
+        next: () => {
+          actions.closeComm();
+          actions.setTutorialStep(9);
+        },
+        recover: demo.sourceId ? { label: 'Open the email', run: () => actions.openSource(demo.sourceId!) } : undefined,
+      };
+    case 9:
+      return {
+        label,
+        title: 'Tell the patient, right from here',
+        body: `The agent drafted a text letting ${first} know the request was approved. Texts never include clinical detail.`,
+        target: tour('agent-send-text'),
+        placement: 'left',
+        dim: true,
+        action: 'Click Send text',
+        recover: reopen,
+      };
+    default:
+      return null;
+  }
+}
+
+/** On the Agent 3 dashboard the queue is a panel to read, and in the table it is a filter to click. */
+function tourCoach(state: AgentState, actions: AgentActions, home: TourHome): Coach | null {
   const { step } = state.tutorial;
   const demo = state.cases[DEMO_RECORD];
   if (!demo || step < FIRST_TOUR_STEP || step >= LAST_STEP) return null;
 
+  const dashboard = home !== 'table';
   const patient = demo.snapshot.patientName;
   const first = firstName(patient);
   const payer = demo.snapshot.payerName;
   const portal = portalById(demo.portalId);
-  const label = `Tour · step ${step - FIRST_TOUR_STEP + 1} of ${TOUR_LENGTH}`;
+  const label = `Tour · step ${step - FIRST_TOUR_STEP + 1} of ${home === 'today' ? TODAY_TOUR_LENGTH : TOUR_LENGTH}`;
   const next = () => actions.setTutorialStep(step + 1);
   const reopen = { label: `Open ${first}'s request`, run: () => actions.focusRecord(DEMO_RECORD) };
+
+  if (home === 'today') {
+    const coach = todayCoach(step, state, actions, { label, next, reopen });
+    if (coach) return coach;
+  }
 
   switch (step) {
     case 2:
@@ -418,16 +540,16 @@ function tourCoach(state: AgentState, actions: AgentActions, dashboard: boolean)
   }
 }
 
-function CoachLayer({ coach, onSkip }: { coach: Coach; onSkip: () => void }) {
-  const targetBox = useBox(coach.target);
-  const anchorBox = useBox(coach.anchor ?? null);
+function CoachLayer({ coach, roomy, onSkip }: { coach: Coach; roomy: boolean; onSkip: () => void }) {
+  const targetBox = useBox(coach.target, roomy);
+  const anchorBox = useBox(coach.anchor ?? null, roomy);
   const missing = useHeld(!targetBox, 600);
   const placeBy = (coach.anchor ? anchorBox : null) ?? targetBox;
 
   if (!targetBox && !missing) return null;
 
   const style: CSSProperties = placeBy
-    ? popoverStyle(placeBy, coach.placement)
+    ? popoverStyle(placeBy, coach.placement, roomy)
     : { bottom: 24, left: '50%', transform: 'translateX(-50%)' };
 
   return (
@@ -451,10 +573,26 @@ const NEXT_UP = [
   { recordId: 'cpt-5', name: 'Priya Raman', detail: 'Aetna asked for more by email. Her provider has a task.' },
 ];
 
+const TODAY_WELCOME_POINTS = [
+  'Watch every authorization, payer reply, and booked visit, and bring you the few that need you',
+  'Explain what happened, what is at risk, and how sure they are',
+  'Do the work you hand them: draft, submit, follow up, and route tasks',
+  'Leave anything consequential for you to approve, and show what they did',
+];
+
+/** Requests on the Today page that the agents raised themselves, by looking ahead. */
+const TODAY_NEXT_UP = [
+  { recordId: '22', name: 'Andre Mitchell', detail: 'The approval ends today, and the next visit falls after it.' },
+  { recordId: '8', name: 'Aisha Patel', detail: 'Ready to send, but Cigna has no coverage under the member ID on file.' },
+  { recordId: '17', name: 'Thomas Greene', detail: 'A visit is booked for this week, and Medicare has not answered yet.' },
+];
+
 /** First-run walkthrough: setup, then one request from draft to the text that tells the patient. */
 export default function AgentTutorial() {
   const { state, actions } = useAgent();
-  const dashboard = hasAgentDashboard(usePrototypeVersion().version);
+  const { version } = usePrototypeVersion();
+  const home: TourHome = hasAgentToday(version) ? 'today' : hasAgentDashboard(version) ? 'dashboard' : 'table';
+  const today = home === 'today';
   const { active, step } = state.tutorial;
   const { setup, setupModal, comm, filter, openRecordId } = state;
   const demo = state.cases[DEMO_RECORD];
@@ -491,6 +629,11 @@ export default function AgentTutorial() {
         }
         return;
       case 9:
+        if (today) {
+          // The Today page sends the text from the request, so the tour ends when it goes out.
+          if (demoNotice && demoNotice !== 'drafted') actions.setTutorialStep(LAST_STEP);
+          return;
+        }
         if (comm.open && comm.channel === 'sms') {
           if (demoPatient) actions.selectThread(demoPatient);
           actions.setTutorialStep(10);
@@ -505,6 +648,7 @@ export default function AgentTutorial() {
     active,
     step,
     actions,
+    today,
     setup.complete,
     setupModal.open,
     filter,
@@ -522,16 +666,20 @@ export default function AgentTutorial() {
   if (step === 0) {
     const ready = setup.complete;
     return createPortal(
-      <CenterCard label="Meet your authorization agent">
+      <CenterCard label={today ? 'Meet your authorization agents' : 'Meet your authorization agent'}>
         <div className="flex items-center gap-3">
           <AgentMark size={32} />
-          <h2 className="text-lg font-medium text-text-primary">Meet your authorization agent</h2>
+          <h2 className="text-lg font-medium text-text-primary">
+            {today ? 'Meet your authorization agents' : 'Meet your authorization agent'}
+          </h2>
         </div>
         <p className="text-sm leading-5 text-text-secondary">
-          It works the requests in this tracker, so you only step in to make decisions.
+          {today
+            ? 'They work every request in this tracker and tell you where you are needed. They:'
+            : 'It works the requests in this tracker, so you only step in to make decisions.'}
         </p>
         <ul className="flex flex-col gap-2">
-          {WELCOME_POINTS.map((point) => (
+          {(today ? TODAY_WELCOME_POINTS : WELCOME_POINTS).map((point) => (
             <li key={point} className="flex items-start gap-2.5">
               <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary text-white">
                 <Check className="h-3 w-3" strokeWidth={3} />
@@ -576,11 +724,21 @@ export default function AgentTutorial() {
           <h2 className="text-lg font-medium text-text-primary">That is one request, start to finish</h2>
         </div>
         <p className="text-sm leading-5 text-text-secondary">
-          When {demoPatient ? firstName(demoPatient) : 'the patient'} replies, you will get a prompt to move the request
-          to Ready To Schedule. Three more are waiting, each a different situation:
+          {today ? (
+            <>
+              When {demoPatient ? firstName(demoPatient) : 'the patient'} replies, the agent moves the request to Ready
+              To Schedule and tells you. The rest of today's list is waiting. These three are ones the agents raised by
+              looking ahead:
+            </>
+          ) : (
+            <>
+              When {demoPatient ? firstName(demoPatient) : 'the patient'} replies, you will get a prompt to move the
+              request to Ready To Schedule. Three more are waiting, each a different situation:
+            </>
+          )}
         </p>
         <ul className="flex flex-col gap-2">
-          {NEXT_UP.map((item) => (
+          {(today ? TODAY_NEXT_UP : NEXT_UP).map((item) => (
             <li key={item.recordId}>
               <button
                 type="button"
@@ -610,11 +768,11 @@ export default function AgentTutorial() {
     );
   }
 
-  const coach = step === 1 ? (setupModal.open ? setupCoach(state) : null) : tourCoach(state, actions, dashboard);
+  const coach = step === 1 ? (setupModal.open ? setupCoach(state) : null) : tourCoach(state, actions, home);
   if (!coach) return null;
 
   return createPortal(
-    <CoachLayer key={`${step}:${coach.target}`} coach={coach} onSkip={actions.endTutorial} />,
+    <CoachLayer key={`${step}:${coach.target}`} coach={coach} roomy={today} onSkip={actions.endTutorial} />,
     document.body,
   );
 }

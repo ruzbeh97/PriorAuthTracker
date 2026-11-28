@@ -171,10 +171,32 @@ export interface AgentTask {
   assignedTo: string;
 }
 
+/** More visits and a later end date on an approval that is running out. */
+export interface ExtensionRequest {
+  /** Visits asked for on top of the ones already approved. */
+  visits: number;
+  /** Visits approved so far, so the answer can be recorded as a new total. */
+  visitsAuthorized: number;
+  visitsUsed: number;
+  /** End date asked for, in the tracker's date format. */
+  endDate: string;
+  /** Set once the payer says yes and the tracker is updated. */
+  approvedAt?: string;
+}
+
+/** A choice the authorizer made on something the agent flagged, so the flag stays down. */
+export interface HandledFlag {
+  /** Stage the request was in. The choice stops applying once the request moves on. */
+  stage: AgentStage;
+  at: string;
+  /** Where things stand now, in one line. Shown in place of the flag. */
+  note: string;
+}
+
 export interface AgentCase {
   recordId: string;
   stage: AgentStage;
-  round: 'initial' | 'appeal';
+  round: 'initial' | 'appeal' | 'extension';
   snapshot: CaseSnapshot;
   criteria: Criterion[];
   packet: string[];
@@ -217,6 +239,14 @@ export interface AgentCase {
   pendingFiles?: string[];
   /** Tracker update the agent read from a reply, held until a person confirms it. */
   proposed?: { patch: RecordPatch; note: string };
+  /** What an extension round asks for. Kept after approval so the result can be shown. */
+  extension?: ExtensionRequest;
+  /** Set when the authorizer has dealt with something the agent flagged at this stage. */
+  handled?: HandledFlag;
+  /** A task routed on the authorizer's say-so, alongside the agent's own `task`. */
+  sideTask?: AgentTask;
+  /** When the next booked visit is, ready for a sentence: "on Tue, Dec 1" or "tomorrow". Only Agent 4 fills this in. */
+  bookedVisit?: string;
   events: AgentEvent[];
   updatedAt: string;
 }

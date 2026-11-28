@@ -5,18 +5,21 @@ import { AgentMark } from './ui';
 
 /** Short notices when a payer or patient answers while the authorizer is doing something else. */
 export default function AgentToasts() {
-  const { state, actions } = useAgent();
+  const { state, actions, proactive } = useAgent();
+  // Agent 4 tells the news on the open request itself, so a notice about that request would repeat it.
+  const toasts = proactive ? state.toasts.filter((toast) => toast.recordId !== state.openRecordId) : state.toasts;
   // The tour narrates each reply itself, so a toast on top of it would say the same thing twice.
-  if (state.toasts.length === 0 || state.tutorial.active) return null;
+  if (toasts.length === 0 || state.tutorial.active) return null;
 
   return createPortal(
     <div
       aria-live="polite"
-      className="fixed bottom-4 z-[9990] flex w-[340px] flex-col gap-2"
+      // Agent 4 keeps its actions and the way to the next item along the bottom right, so notices sit at the top.
+      className={`fixed z-[9990] flex w-[340px] flex-col gap-2 ${proactive ? 'top-2' : 'bottom-4'}`}
       // Sits left of the inbox panel when it is open.
       style={{ right: state.comm.open ? 404 : 16 }}
     >
-      {state.toasts.map((toast) => (
+      {toasts.map((toast) => (
         <div
           key={toast.id}
           className="flex items-start gap-2.5 rounded-xl border border-outline bg-white p-3 shadow-[0px_8px_24px_rgba(0,0,0,0.16)]"

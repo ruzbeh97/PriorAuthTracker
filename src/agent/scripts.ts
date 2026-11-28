@@ -11,6 +11,7 @@ import type {
   Channel,
   CommMessage,
   Criterion,
+  ExtensionRequest,
   Outcome,
   PortalIssue,
   RecordUpdate,
@@ -448,7 +449,11 @@ export type ChipTone = 'primary' | 'danger' | 'working' | 'waiting' | 'success' 
 export function stageChip(agentCase: AgentCase): { label: string; tone: ChipTone } {
   switch (agentCase.stage) {
     case 'draft_ready':
-      return { label: agentCase.round === 'appeal' ? 'Review appeal' : 'Review draft', tone: 'primary' };
+      return {
+        label:
+          agentCase.round === 'appeal' ? 'Review appeal' : agentCase.round === 'extension' ? 'Review extension' : 'Review draft',
+        tone: 'primary',
+      };
     case 'denied':
       return { label: 'Denied', tone: 'danger' };
     case 'blocked':
@@ -480,11 +485,13 @@ export function caseSummary(agentCase: AgentCase, criteria: Criterion[] = agentC
   const portal = portalById(agentCase.portalId).name;
   switch (agentCase.stage) {
     case 'assembling':
+      if (agentCase.round === 'extension') return 'Drafting the extension request from the chart';
       return `Matching ${agentCase.snapshot.payerName} criteria to the chart`;
     case 'needs_info':
       return `Missing: ${agentCase.missing ?? 'documentation'}`;
     case 'draft_ready': {
       if (agentCase.round === 'appeal') return 'Appeal drafted for your review';
+      if (agentCase.round === 'extension') return 'Extension request drafted for your review';
       const met = criteria.filter((row) => row.met).length;
       return `${met} of ${criteria.length} criteria met. Ready to send`;
     }
@@ -593,6 +600,110 @@ export function approvalMessage(
         `Authorization number: ${details.authNumber}`,
         `Valid: ${details.start} through ${details.end}`,
         'The requested service meets medical necessity criteria and is approved as submitted.',
+      ],
+      receivedAt: now,
+      unread: true,
+      recordId: agentCase.recordId,
+      patientName: snapshot.patientName,
+      pages: 2,
+      agentRead,
+    };
+  }
+  return null;
+}
+
+/** What a payer looks for before it adds visits to an approval that is running out. */
+export function extensionCriteria(snapshot: CaseSnapshot, request: ExtensionRequest): Criterion[] {
+  return [
+    { id: 'x0', label: 'Progress toward goals documented', met: true, evidence: 'Latest progress note' },
+    { id: 'x1', label: 'Remaining goals need skilled care', met: true, evidence: 'Latest progress note · assessment' },
+    { id: 'x2', label: 'Updated plan of care signed', met: true, evidence: `Plan of care · ${snapshot.provider}` },
+    {
+      id: 'x3',
+      label: 'Asked for before the approved visits run out',
+      met: true,
+      evidence: `Tracker · ${request.visitsUsed} of ${request.visitsAuthorized} visits used`,
+    },
+  ];
+}
+
+export function extensionPacket(snapshot: CaseSnapshot): string[] {
+  return ['Latest progress note', 'Plan of care', `${snapshot.payerName} request form`];
+}
+
+/** A reply to a patient who asked whether more visits were approved. Kept free of clinical detail, like every text. */
+export function extensionText(agentCase: AgentCase): string {
+  const first = firstName(agentCase.snapshot.patientName);
+  return `Hi ${first}, this is ${CLINIC.name}. Your insurance approved more visits, so you can keep your appointments. Call us at ${CLINIC.phone} with any questions.`;
+}
+
+/** The message an approved extension arrives in, or null when the answer was read from the portal. */
+export function extensionMessage(
+  agentCase: AgentCase,
+  request: ExtensionRequest,
+  id: string,
+  now: string,
+): CommMessage | null {
+  const { snapshot } = agentCase;
+  const via = agentCase.outcome.via;
+  const total = request.visitsAuthorized + request.visits;
+  const reference = agentCase.reference ?? '';
+  const agentRead = {
+    decision: 'approved' as const,
+    summary: `${snapshot.payerName} approved ${request.visits} more visits for ${snapshot.patientName}.`,
+    fields: [
+      { label: 'Decision', value: 'Approved' },
+      { label: 'Visits added', value: String(request.visits) },
+      { label: 'Visits approved in total', value: String(total) },
+      { label: 'Valid through', value: request.endDate },
+    ],
+  };
+  if (via === 'email') {
+    return {
+      id,
+      channel: 'email',
+      direction: 'in',
+      from: `${snapshot.payerName} Prior Authorization`,
+      fromDetail: payerEmail(snapshot.payerName),
+      subject: `Determination: extension approved. Reference ${reference}`,
+      preview: `${request.visits} more visits approved for ${snapshot.patientName}.`,
+      body: [
+        `Reference: ${reference}`,
+        `Your request to extend the authorization for ${snapshot.patientName} has been approved.`,
+        `Additional visits approved: ${request.visits}`,
+        `Total visits authorized: ${total}`,
+        `Valid through ${request.endDate}.`,
+        `Requesting provider: ${snapshot.provider}, ${snapshot.facility}.`,
+        'This authorization confirms medical necessity only. Payment depends on eligibility on the date of service.',
+      ],
+      receivedAt: now,
+      unread: true,
+      recordId: agentCase.recordId,
+      patientName: snapshot.patientName,
+      attachments: ['Determination letter.pdf'],
+      agentRead,
+    };
+  }
+  if (via === 'fax') {
+    return {
+      id,
+      channel: 'fax',
+      direction: 'in',
+      from: `${snapshot.payerName} Precertification`,
+      fromDetail: payerFax(snapshot.payerName),
+      subject: `Extension approval: ${snapshot.patientName}`,
+      preview: `Approved. ${request.visits} more visits through ${request.endDate}.`,
+      body: [
+        'NOTICE OF APPROVAL',
+        `Reference: ${reference}`,
+        `Patient: ${snapshot.patientName}`,
+        `Requesting provider: ${snapshot.provider}`,
+        `Facility: ${snapshot.facility}`,
+        `Service: ${snapshot.service}`,
+        `Additional visits approved: ${request.visits}`,
+        `Total visits authorized: ${total}`,
+        `Valid through: ${request.endDate}`,
+        'The request for continued care meets medical necessity criteria and is approved as submitted.',
       ],
       receivedAt: now,
       unread: true,

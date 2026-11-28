@@ -1,4 +1,4 @@
-import { useMemo, useState, type ComponentProps } from 'react';
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, CreditCard, FileText, MonitorPlay, Plus, Search, X } from 'lucide-react';
 import type { AuthRecord } from '../types';
 import AuthDetailPanel from '../components/AuthDetailPanel';
@@ -269,6 +269,13 @@ function DecisionCard({
   );
 }
 
+/** What a decision card needs from the page around it. */
+export interface DecisionHandlers {
+  onWatchLive: () => void;
+  onReplay: (run: AgentRun, at: number) => void;
+  onOpenFiles: () => void;
+}
+
 interface AgentCasePageProps {
   record: AuthRecord;
   allRecords: AuthRecord[];
@@ -277,9 +284,26 @@ interface AgentCasePageProps {
   onAddNote: (recordId: string, text: string) => void;
   onDeleteNote: (recordId: string, noteId: string) => void;
   onBack: () => void;
+  /** Label for the back button, when the page was not opened from the list of authorizations. */
+  backLabel?: string;
+  /** Replaces the "Where it stands" card at the top of the Agent tab. */
+  renderDecision?: (agentCase: AgentCase, record: AuthRecord, handlers: DecisionHandlers) => ReactNode;
+  /** Replaces the stage chip in the header. Returning nothing keeps the stage chip. */
+  renderStatus?: (agentCase: AgentCase, record: AuthRecord) => ReactNode;
 }
 
-export default function AgentCasePage({ record, allRecords, onDetailChange, onReassignVisit, onAddNote, onDeleteNote, onBack }: AgentCasePageProps) {
+export default function AgentCasePage({
+  record,
+  allRecords,
+  onDetailChange,
+  onReassignVisit,
+  onAddNote,
+  onDeleteNote,
+  onBack,
+  backLabel = 'Back to authorizations',
+  renderDecision,
+  renderStatus,
+}: AgentCasePageProps) {
   const { on, state, actions } = useAgent();
   const agentCase = on ? state.cases[record.id] : undefined;
   const criteria = useMemo(
@@ -344,7 +368,8 @@ export default function AgentCasePage({ record, allRecords, onDetailChange, onRe
         <button
           type="button"
           onClick={onBack}
-          aria-label="Back to authorizations"
+          aria-label={backLabel}
+          title={backLabel}
           className="flex h-8 w-8 items-center justify-center rounded-md text-text-secondary hover:bg-surface-hover hover:text-text-primary"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -355,7 +380,7 @@ export default function AgentCasePage({ record, allRecords, onDetailChange, onRe
             {record.payer.name} · {service} · {record.state}
           </p>
         </div>
-        {agentCase && <AgentChip {...stageChip(agentCase)} />}
+        {agentCase && (renderStatus?.(agentCase, record) ?? <AgentChip {...stageChip(agentCase)} />)}
       </header>
 
       <div className="flex min-h-0 flex-1">
@@ -393,13 +418,21 @@ export default function AgentCasePage({ record, allRecords, onDetailChange, onRe
             <AgentChat
               agentCase={agentCase}
               decision={
-                <DecisionCard
-                  agentCase={agentCase}
-                  record={record}
-                  onWatchLive={() => setView('browser')}
-                  onReplay={replayRun}
-                  onOpenFiles={() => setTab('files')}
-                />
+                renderDecision ? (
+                  renderDecision(agentCase, record, {
+                    onWatchLive: () => setView('browser'),
+                    onReplay: replayRun,
+                    onOpenFiles: () => setTab('files'),
+                  })
+                ) : (
+                  <DecisionCard
+                    agentCase={agentCase}
+                    record={record}
+                    onWatchLive={() => setView('browser')}
+                    onReplay={replayRun}
+                    onOpenFiles={() => setTab('files')}
+                  />
+                )
               }
             />
           ) : (
@@ -443,7 +476,11 @@ export default function AgentCasePage({ record, allRecords, onDetailChange, onRe
               {agentCase && (
                 <div className="flex flex-col gap-1">
                   <SectionTitle count={packet.length}>
-                    {agentCase.round === 'appeal' ? 'Appeal packet the agent built' : 'Packet the agent built'}
+                    {agentCase.round === 'appeal'
+                      ? 'Appeal packet the agent built'
+                      : agentCase.round === 'extension'
+                        ? 'Extension packet the agent built'
+                        : 'Packet the agent built'}
                   </SectionTitle>
                   {packet.map((doc) => (
                     <DocRow

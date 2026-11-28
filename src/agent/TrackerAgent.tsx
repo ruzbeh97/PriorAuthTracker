@@ -14,8 +14,11 @@ const CARDS: Array<{ bucket: AgentBucket; label: string; sub: string }> = [
 
 const TEXT_BUTTON = 'text-[13px] font-medium text-primary hover:underline';
 
-/** Sits above the table in the Agent version: setup prompt first, then the agent's queue. */
-export function AgentTrackerHeader({ records }: { records: AuthRecord[] }) {
+/**
+ * Sits above the table in the Agent version: setup prompt first, then the agent's queue. Agent 4
+ * leaves the queue's cards out, because its Today page is where the authorizer sees what needs them.
+ */
+export function AgentTrackerHeader({ records, cards = true }: { records: AuthRecord[]; cards?: boolean }) {
   const { on, level, levels, state, actions } = useAgent();
 
   if (!on) {
@@ -87,6 +90,7 @@ export function AgentTrackerHeader({ records }: { records: AuthRecord[] }) {
         </button>
       </div>
 
+      {cards && (
       <div data-tour="agent-scorecards" className={`flex items-stretch gap-3 ${character ? 'mt-16' : ''}`}>
         {CARDS.map((card) => {
           const active = state.filter === card.bucket;
@@ -116,6 +120,7 @@ export function AgentTrackerHeader({ records }: { records: AuthRecord[] }) {
           );
         })}
       </div>
+      )}
     </div>
   );
 }

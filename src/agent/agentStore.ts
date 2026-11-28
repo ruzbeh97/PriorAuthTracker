@@ -11,6 +11,10 @@ import {
   approvalMessage,
   authDate,
   authNumberFor,
+  extensionCriteria,
+  extensionMessage,
+  extensionPacket,
+  extensionText,
   firstName,
   initialCaseFor,
   patientText,
@@ -32,6 +36,7 @@ import type {
   Channel,
   CommMessage,
   Criterion,
+  ExtensionRequest,
   PortalIssue,
   QuestionIssue,
   RecordUpdate,
@@ -169,7 +174,30 @@ export type AgentAction =
   | { type: 'tutorial/step'; step: number }
   | { type: 'tutorial/end' }
   | { type: 'cases/ensure'; records: AuthRecord[]; now: string }
-  | { type: 'case/approve'; recordId: string; paced: boolean; now: string; uid: string }
+  | { type: 'cases/observe'; visits: Record<string, string | null> }
+  | {
+      type: 'case/approve';
+      recordId: string;
+      paced: boolean;
+      /** A member ID or questionnaire answer settled before the request goes out. */
+      memberId?: string;
+      answer?: string;
+      now: string;
+      uid: string;
+    }
+  | { type: 'case/extend'; recordId: string; request: ExtensionRequest; pending: boolean; said: string; now: string; uid: string }
+  | {
+      type: 'case/delegate';
+      recordId: string;
+      said: string;
+      did: string[];
+      note: string;
+      recordNote?: string;
+      task?: { name: string; assignedTo: string };
+      live: boolean;
+      now: string;
+      uid: string;
+    }
   | { type: 'case/fix-member'; recordId: string; memberId: string; now: string; uid: string }
   | { type: 'case/ask-front-desk'; recordId: string; now: string; uid: string }
   | { type: 'case/answer-question'; recordId: string; answer: string; now: string; uid: string }
@@ -198,7 +226,7 @@ export type AgentAction =
   | { type: 'comm/select'; messageId: string | null }
   | { type: 'comm/thread'; threadId: string | null }
   | { type: 'sms/send'; threadId: string; text: string; now: string; uid: string }
-  | { type: 'sms/reply'; threadId: string; key: string; now: string; uid: string }
+  | { type: 'sms/reply'; threadId: string; key: string; auto?: boolean; now: string; uid: string }
   | { type: 'focus/record'; recordId: string }
   | { type: 'focus/consume' }
   | { type: 'record/open'; recordId: string | null }
@@ -217,6 +245,14 @@ export function autoSubmits(agentCase: AgentCase, level: AgentLevel, setup: Agen
     setup.portals.includes(agentCase.portalId) &&
     criteriaWithRules(agentCase, setup.payerRules).every((row) => row.met)
   );
+}
+
+/**
+ * Whether Autopilot really sends this draft unreviewed. Where the agents check ahead, a draft with a
+ * coverage or questionnaire problem they already found waits for a person, since submitting it would only bounce.
+ */
+export function sendsUnreviewed(agentCase: AgentCase, level: AgentLevel, setup: AgentSetup, proactive: boolean): boolean {
+  return autoSubmits(agentCase, level, setup) && !(proactive && !!agentCase.issue);
 }
 
 /** Identifies the wait a case is in, so a timer that fires late cannot advance the wrong step. */
@@ -338,22 +374,29 @@ function resubmitWithMember(
 ): AgentState {
   const issue = current.issue?.kind === 'member_not_found' ? current.issue : undefined;
   const id = memberId.trim().toUpperCase();
+  const portal = portalById(current.portalId).name;
   // The portal only knows the ID it found. Anything else fails the same search again.
   const stillWrong = issue && id !== issue.foundId ? { ...issue, triedId: id } : undefined;
   const updated: AgentCase = { ...current, memberId: id, issue: stillWrong };
+  // When the problem was caught before the first attempt, this is the first submission, not a retry.
+  const again = (current.recordings?.length ?? 0) > 0;
   const next: AgentCase = {
     ...updated,
     stage: 'submitting',
     submitStep: 0,
-    run: startRun(updated, uid, now, current.recordings?.at(-1)?.paced ?? true),
+    run: startRun(updated, uid, now, current.recordings?.at(-1)?.paced ?? false),
     updatedAt: now,
-    events: [...current.events, confirmed, event(uid, 'retry', now, 'Started the submission again')],
+    events: [
+      ...current.events,
+      confirmed,
+      event(uid, 'retry', now, again ? 'Started the submission again' : `Started the submission in ${portal}`),
+    ],
   };
   return pushUpdate(withCase(state, next), {
     id: `agent-${uid}-member`,
     recordId: current.recordId,
     patch: { memberId: id },
-    note: `Member ID changed from ${issue?.triedId ?? 'the ID on file'} to ${id}. Resubmitting to ${portalById(current.portalId).name}.`,
+    note: `Member ID changed from ${issue?.triedId ?? 'the ID on file'} to ${id}. ${again ? 'Resubmitting' : 'Submitting'} to ${portal}.`,
     at: now,
   });
 }
@@ -375,19 +418,30 @@ function resubmitWithAnswer(
     issue: undefined,
     answers: [...issue.answered, { question: issue.question, answer, source }],
   };
+  // A draft only exists in the portal when an earlier attempt stopped at the question.
+  const again = (current.recordings?.length ?? 0) > 0;
   const next: AgentCase = {
     ...updated,
     stage: 'submitting',
     submitStep: 0,
-    run: startRun(updated, uid, now, current.recordings?.at(-1)?.paced ?? true),
+    run: startRun(updated, uid, now, current.recordings?.at(-1)?.paced ?? false),
     updatedAt: now,
-    events: [...current.events, ...told, event(uid, 'retry', now, `Reopened the saved draft in ${portal} to finish it`)],
+    events: [
+      ...current.events,
+      ...told,
+      event(
+        uid,
+        'retry',
+        now,
+        again ? `Reopened the saved draft in ${portal} to finish it` : `Started the submission in ${portal}`,
+      ),
+    ],
   };
   return pushUpdate(withCase(state, next), {
     id: `agent-${uid}-answer`,
     recordId: current.recordId,
     patch: {},
-    note: `${issue.measure} answered: ${answer} (${source}). Finishing the saved draft in ${portal}.`,
+    note: `${issue.measure} answered: ${answer} (${source}). ${again ? 'Finishing the saved draft in' : 'Submitting to'} ${portal}.`,
     at: now,
   });
 }
@@ -521,7 +575,8 @@ function finishSubmitting(state: AgentState, current: AgentCase, now: string, ui
   const portal = portalById(current.portalId).name;
   const reference =
     current.run?.reference ?? referenceFor(current.recordId, current.snapshot.payerName, `${current.round}-${uid}`);
-  const label = current.round === 'appeal' ? 'Appeal submitted' : 'Submitted';
+  const extension = current.round === 'extension';
+  const label = current.round === 'appeal' ? 'Appeal submitted' : extension ? 'Extension request submitted' : 'Submitted';
   const next: AgentCase = {
     ...current,
     stage: 'awaiting_payer',
@@ -536,10 +591,95 @@ function finishSubmitting(state: AgentState, current: AgentCase, now: string, ui
   return pushUpdate(withCase(state, next), {
     id: `agent-${uid}-submitted`,
     recordId: current.recordId,
-    patch: { state: 'Auth Requested' },
+    // An extension is asked for while the approval is still in use, so the record stays Authorized.
+    patch: extension ? {} : { state: 'Auth Requested' },
     note: `${label} to ${portal}. Reference ${reference}.`,
     at: now,
   });
+}
+
+/**
+ * Records an approved extension: more visits, a later end date, and back to watching utilization.
+ * A patient who asked whether more visits were approved gets an answer drafted, or sent on Autopilot.
+ */
+function settleExtension(
+  state: AgentState,
+  read: AgentCase,
+  update: NonNullable<AgentCase['proposed']>,
+  now: string,
+  uid: string,
+  level: AgentLevel,
+): AgentState {
+  const request = read.extension;
+  if (!request) return state;
+  const { patientName, payerName } = read.snapshot;
+  const first = firstName(patientName);
+  const thread = state.messages
+    .filter((message) => message.channel === 'sms' && message.threadId === patientName)
+    .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
+  const asked = thread.at(-1)?.direction === 'in';
+  const text = extensionText(read);
+  const events = [
+    ...read.events,
+    event(uid, 'recorded', now, `Recorded ${request.visits} more visits and the new end date`),
+    ...(asked
+      ? [
+          event(
+            uid,
+            'text',
+            now,
+            level === 3
+              ? `Texted ${first} that more visits are approved`
+              : `Drafted a reply to ${first}'s question about more visits`,
+          ),
+        ]
+      : []),
+  ];
+  let result = withCase(state, {
+    ...read,
+    stage: 'monitoring',
+    round: 'initial',
+    proposed: undefined,
+    handled: undefined,
+    extension: { ...request, approvedAt: now },
+    updatedAt: now,
+    events,
+  });
+  if (asked && level === 3) {
+    const message: CommMessage = {
+      id: `msg-${uid}-sms`,
+      channel: 'sms',
+      direction: 'out',
+      from: CLINIC.name,
+      preview: text,
+      body: [text],
+      receivedAt: now,
+      unread: false,
+      recordId: read.recordId,
+      patientName,
+      threadId: patientName,
+      author: AGENT_NAME,
+    };
+    result = { ...result, messages: [...result.messages, message] };
+  } else if (asked) {
+    result = { ...result, smsDrafts: { ...result.smsDrafts, [patientName]: { text, recordId: read.recordId } } };
+  }
+  result = pushUpdate(result, { id: `agent-${uid}-extended`, recordId: read.recordId, ...update, at: now });
+  return pushToast(result, {
+    id: `toast-${uid}`,
+    title: `${payerName} approved ${request.visits} more visits for ${patientName}`,
+    detail: `The tracker now shows ${request.visitsAuthorized + request.visits} visits, through ${request.endDate}.`,
+    recordId: read.recordId,
+    sourceId: read.sourceId,
+  });
+}
+
+/** The tracker update an approved extension turns into. */
+function extensionUpdate(current: AgentCase, request: ExtensionRequest, source: string): NonNullable<AgentCase['proposed']> {
+  return {
+    patch: { visitsAuthorized: request.visitsAuthorized + request.visits, endDate: request.endDate, status: 'Active' },
+    note: `${current.snapshot.payerName} approved ${request.visits} more visits, through ${request.endDate}. Recorded from ${source}.`,
+  };
 }
 
 /** Drafts the scheduling text, or sends it straight away on Autopilot. */
@@ -584,6 +724,18 @@ function noticePatient(state: AgentState, next: AgentCase, now: string, uid: str
   );
 }
 
+/**
+ * What the patient hears after an approval. The scheduling text asks whether they are ready to book,
+ * so a patient who already has a visit on the schedule is not sent one.
+ */
+function tellPatient(state: AgentState, next: AgentCase, now: string, uid: string, send: boolean): AgentState {
+  if (!next.bookedVisit) return noticePatient(state, next, now, uid, send);
+  return withCase(state, {
+    ...next,
+    events: [...next.events, event(uid, 'covered', now, `The visit ${next.bookedVisit} is covered. No scheduling text needed`)],
+  });
+}
+
 function receiveReply(state: AgentState, current: AgentCase, now: string, uid: string, level: AgentLevel): AgentState {
   const { snapshot, outcome } = current;
   const portal = portalById(current.portalId).name;
@@ -599,6 +751,47 @@ function receiveReply(state: AgentState, current: AgentCase, now: string, uid: s
       updatedAt: now,
       events: [...current.events, event(uid, 'reply', now, `Checked ${portal}: not approved`)],
     });
+  }
+
+  if (current.round === 'extension' && current.extension) {
+    const request = current.extension;
+    const letter = extensionMessage(current, request, `msg-${uid}`, now);
+    const letterKind = outcome.via === 'email' ? 'an email' : 'a fax';
+    const answer = `${request.visits} more visits approved`;
+    const readExtension = letter
+      ? event(uid, 'reply', now, `Read ${letterKind} from ${snapshot.payerName}: ${answer}`, { sourceId: letter.id })
+      : event(uid, 'reply', now, `Checked ${portal}: ${answer}`);
+    const proposed = extensionUpdate(current, request, letter ? letterKind : portal);
+    const readCase: AgentCase = {
+      ...current,
+      live: false,
+      sourceId: letter?.id,
+      portalSourceAt: letter ? undefined : now,
+      updatedAt: now,
+    };
+    const withLetter: AgentState = letter ? { ...state, messages: [letter, ...state.messages] } : state;
+    if (level === 1 || (level === 2 && state.setup.agents.response.onApproval === 'confirm')) {
+      return pushToast(
+        withCase(withLetter, {
+          ...readCase,
+          stage: 'confirm_update',
+          proposed,
+          events: [
+            ...current.events,
+            readExtension,
+            event(uid, 'proposed', now, 'Drafted the tracker update for you to confirm'),
+          ],
+        }),
+        {
+          id: `toast-${uid}`,
+          title: `${snapshot.payerName} approved ${request.visits} more visits for ${snapshot.patientName}`,
+          detail: `Read from ${letter ? sourceLabel(outcome.via) : portal}. Confirm the details to record them.`,
+          recordId: current.recordId,
+          sourceId: letter?.id,
+        },
+      );
+    }
+    return settleExtension(withLetter, { ...readCase, events: [...current.events, readExtension] }, proposed, now, uid, level);
   }
 
   const details = {
@@ -658,7 +851,7 @@ function receiveReply(state: AgentState, current: AgentCase, now: string, uid: s
     stage: 'approved',
     events: [...current.events, readEvent, event(uid, 'recorded', now, 'Recorded the authorization number, dates, and state')],
   };
-  result = noticePatient(result, next, now, uid, level === 3);
+  result = tellPatient(result, next, now, uid, level === 3);
   result = pushUpdate(result, { id: `agent-${uid}-approved`, recordId: current.recordId, ...update, at: now });
   return pushToast(result, {
     id: `toast-${uid}`,
@@ -726,24 +919,151 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       return cases === state.cases ? state : { ...state, cases };
     }
 
+    case 'cases/observe': {
+      let cases = state.cases;
+      for (const [recordId, visit] of Object.entries(action.visits)) {
+        const current = cases[recordId];
+        if (!current || (current.bookedVisit ?? null) === visit) continue;
+        if (cases === state.cases) cases = { ...state.cases };
+        cases[recordId] = { ...current, bookedVisit: visit ?? undefined };
+      }
+      return cases === state.cases ? state : { ...state, cases };
+    }
+
     case 'case/approve': {
       const current = state.cases[action.recordId];
       if (!current || current.stage !== 'draft_ready') return state;
-      const approved = event(
-        action.uid,
-        'approved',
-        action.now,
-        current.round === 'appeal' ? 'You approved the appeal' : 'You approved the draft',
-        { byUser: true },
-      );
-      return withCase(state, {
-        ...current,
+      const what = current.round === 'appeal' ? 'appeal' : current.round === 'extension' ? 'extension request' : 'draft';
+      const issue = current.issue;
+      const memberId = action.memberId?.trim().toUpperCase();
+      const answer = action.answer?.trim();
+      let ready = current;
+      let result = state;
+      let said = `You approved the ${what}`;
+      const told: AgentEvent[] = [];
+      // A problem the agent found before submitting can be settled in the same step as the approval.
+      if (issue?.kind === 'member_not_found' && memberId) {
+        // The portal only knows the ID it found. Anything else fails the same search again.
+        ready = { ...current, memberId, issue: memberId === issue.foundId ? undefined : { ...issue, triedId: memberId } };
+        said = `You confirmed member ID ${memberId} and approved the ${what}`;
+        result = pushUpdate(result, {
+          id: `agent-${action.uid}-member`,
+          recordId: current.recordId,
+          patch: { memberId },
+          note: `Member ID changed from ${issue.triedId} to ${memberId} before submitting to ${portalById(current.portalId).name}.`,
+          at: action.now,
+        });
+      } else if (issue?.kind === 'clinical_question' && answer) {
+        const skipped = answer === 'Not collected';
+        ready = {
+          ...current,
+          issue: undefined,
+          answers: [
+            ...issue.answered,
+            {
+              question: issue.question,
+              answer,
+              source: skipped ? 'Chose to submit without it' : 'Entered by the authorizer',
+            },
+          ],
+        };
+        said = skipped
+          ? `You approved the ${what} with the ${issue.measure} marked "Not collected"`
+          : `You answered the ${issue.measure} (${answer}) and approved the ${what}`;
+        if (skipped) {
+          told.push(event(action.uid, 'review', action.now, `${current.snapshot.payerName} will send this to clinical review`));
+        }
+      }
+      return withCase(result, {
+        ...ready,
         stage: 'submitting',
         submitStep: 0,
-        run: startRun(current, action.uid, action.now, action.paced),
+        run: startRun(ready, action.uid, action.now, action.paced),
         updatedAt: action.now,
-        events: [...current.events, approved],
+        events: [...current.events, event(action.uid, 'approved', action.now, said, { byUser: true }), ...told],
       });
+    }
+
+    case 'case/extend': {
+      const current = state.cases[action.recordId];
+      if (!current || current.stage !== 'monitoring') return state;
+      const { snapshot } = current;
+      const portal = portalById(current.portalId).name;
+      const said = event(action.uid, 'extend', action.now, action.said, { byUser: true });
+      const base: AgentCase = {
+        ...current,
+        round: 'extension',
+        extension: action.request,
+        handled: undefined,
+        criteria: extensionCriteria(snapshot, action.request),
+        packet: extensionPacket(snapshot),
+        packetAdded: undefined,
+        updatedAt: action.now,
+      };
+      // Someone on the team already sent the request by hand. The agent finds it and takes over the watching.
+      if (action.pending) {
+        const reference = referenceFor(current.recordId, snapshot.payerName, `extension-${action.uid}`);
+        const next: AgentCase = {
+          ...base,
+          stage: 'awaiting_payer',
+          submitStep: SUBMIT_STEPS,
+          reference,
+          live: true,
+          events: [
+            ...current.events,
+            said,
+            event(action.uid, 'found', action.now, `Found the extension request in ${portal}. Status: in review. Reference ${reference}`),
+            event(
+              action.uid,
+              'follow-up',
+              action.now,
+              `Asked ${snapshot.payerName} for a decision. Watching ${watchPhrase(state.setup, portal)} for the reply`,
+            ),
+          ],
+        };
+        return pushUpdate(withCase(state, next), {
+          id: `agent-${action.uid}-follow-up`,
+          recordId: current.recordId,
+          patch: {},
+          note: `Followed up with ${snapshot.payerName} on the extension request. Reference ${reference}.`,
+          at: action.now,
+        });
+      }
+      return withCase(state, {
+        ...base,
+        stage: 'assembling',
+        submitStep: 0,
+        reference: undefined,
+        nextEvent: `Drafted the extension request for ${action.request.visits} more visits`,
+        events: [...current.events, said],
+      });
+    }
+
+    case 'case/delegate': {
+      const current = state.cases[action.recordId];
+      if (!current) return state;
+      const next: AgentCase = {
+        ...current,
+        handled: { stage: current.stage, at: action.now, note: action.note },
+        sideTask: action.task ? { id: `agent-task-${current.recordId}-${action.uid}`, ...action.task } : current.sideTask,
+        live: action.live ? true : current.live,
+        updatedAt: action.now,
+        events: [
+          ...current.events,
+          event(action.uid, 'asked', action.now, action.said, { byUser: true }),
+          ...action.did.map((text, index) => event(action.uid, `did-${index}`, action.now, text)),
+        ],
+      };
+      const result = withCase(state, next);
+      return action.recordNote
+        ? pushUpdate(result, {
+            id: `agent-${action.uid}-delegated`,
+            recordId: current.recordId,
+            patch: {},
+            note: action.recordNote,
+            at: action.now,
+          })
+        : result;
     }
 
     case 'case/fix-member': {
@@ -782,8 +1102,11 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
 
     case 'case/ask-provider': {
       const current = state.cases[action.recordId];
-      if (!current || current.stage !== 'blocked' || current.issue?.kind !== 'clinical_question') return state;
+      // The question is found either mid-submission, or ahead of it when the agent checks before asking for review.
+      if (!current || (current.stage !== 'blocked' && current.stage !== 'draft_ready')) return state;
+      if (current.issue?.kind !== 'clinical_question') return state;
       const { snapshot, issue } = current;
+      const ahead = current.stage === 'draft_ready';
       return withCase(state, {
         ...current,
         stage: 'needs_info',
@@ -796,17 +1119,34 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         updatedAt: action.now,
         events: [
           ...current.events,
-          event(action.uid, 'ask', action.now, `You asked ${snapshot.provider} for the ${issue.measure}`, { byUser: true }),
-          event(action.uid, 'ask-task', action.now, `Sent a task to ${snapshot.provider}. I'll finish the saved draft when the score is in`),
+          event(
+            action.uid,
+            'ask',
+            action.now,
+            ahead
+              ? `You approved the draft and asked ${snapshot.provider} for the ${issue.measure}`
+              : `You asked ${snapshot.provider} for the ${issue.measure}`,
+            { byUser: true },
+          ),
+          event(
+            action.uid,
+            'ask-task',
+            action.now,
+            ahead
+              ? `Sent a task to ${snapshot.provider}. I'll submit as soon as the score is in`
+              : `Sent a task to ${snapshot.provider}. I'll finish the saved draft when the score is in`,
+          ),
         ],
       });
     }
 
     case 'case/ask-front-desk': {
       const current = state.cases[action.recordId];
-      if (!current || current.stage !== 'blocked' || current.issue?.kind !== 'member_not_found') return state;
+      if (!current || (current.stage !== 'blocked' && current.stage !== 'draft_ready')) return state;
+      if (current.issue?.kind !== 'member_not_found') return state;
       const { snapshot } = current;
       const portal = portalById(current.portalId).name;
+      const ahead = current.stage === 'draft_ready';
       return withCase(state, {
         ...current,
         stage: 'needs_info',
@@ -819,8 +1159,23 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         updatedAt: action.now,
         events: [
           ...current.events,
-          event(action.uid, 'card', action.now, 'You asked the front desk for the current card', { byUser: true }),
-          event(action.uid, 'card-task', action.now, 'Sent a task to the front desk. The submission resumes when the card is in'),
+          event(
+            action.uid,
+            'card',
+            action.now,
+            ahead
+              ? 'You approved the draft and asked the front desk for the current card'
+              : 'You asked the front desk for the current card',
+            { byUser: true },
+          ),
+          event(
+            action.uid,
+            'card-task',
+            action.now,
+            ahead
+              ? "Sent a task to the front desk. I'll submit as soon as the card is in"
+              : 'Sent a task to the front desk. The submission resumes when the card is in',
+          ),
         ],
       });
     }
@@ -831,7 +1186,8 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       const portal = portalById(current.portalId).name;
       const reference =
         action.reference.trim() || referenceFor(current.recordId, current.snapshot.payerName, `${current.round}-${action.uid}`);
-      const label = current.round === 'appeal' ? 'appeal' : 'request';
+      const extension = current.round === 'extension';
+      const label = current.round === 'appeal' ? 'appeal' : extension ? 'extension request' : 'request';
       const next: AgentCase = {
         ...current,
         stage: 'awaiting_payer',
@@ -850,8 +1206,8 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       return pushUpdate(withCase(state, next), {
         id: `agent-${action.uid}-self-submitted`,
         recordId: current.recordId,
-        patch: { state: 'Auth Requested' },
-        note: `Submitted to ${portal} by the authorizer. Reference ${reference}.`,
+        patch: extension ? {} : { state: 'Auth Requested' },
+        note: `${extension ? 'Extension request submitted' : 'Submitted'} to ${portal} by the authorizer. Reference ${reference}.`,
         at: action.now,
       });
     }
@@ -865,17 +1221,28 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
     case 'case/confirm-update': {
       const current = state.cases[action.recordId];
       if (!current || current.stage !== 'confirm_update' || !current.proposed) return state;
+      const confirmed = event(action.uid, 'confirmed', action.now, 'You confirmed the update. Recorded on the tracker', {
+        byUser: true,
+      });
+      if (current.round === 'extension' && current.extension) {
+        // Confirming is the authorizer's own step, so the reply to the patient is drafted and never sent for them.
+        return settleExtension(
+          state,
+          { ...current, events: [...current.events, confirmed] },
+          current.proposed,
+          action.now,
+          action.uid,
+          2,
+        );
+      }
       const next: AgentCase = {
         ...current,
         stage: 'approved',
         proposed: undefined,
         updatedAt: action.now,
-        events: [
-          ...current.events,
-          event(action.uid, 'confirmed', action.now, 'You confirmed the update. Recorded on the tracker', { byUser: true }),
-        ],
+        events: [...current.events, confirmed],
       };
-      const result = noticePatient(withCase(state, next), next, action.now, action.uid, false);
+      const result = tellPatient(withCase(state, next), next, action.now, action.uid, false);
       return pushUpdate(result, {
         id: `agent-${action.uid}-confirmed`,
         recordId: current.recordId,
@@ -1187,24 +1554,37 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         threadId: action.threadId,
       };
       let next: AgentState = { ...state, messages: [...state.messages, reply], smsPending };
+      // A plain YES needs no judgment, so where the agents finish such steps the request moves on by itself.
+      const moved = !!linked && action.auto === true;
       if (linked) {
+        const replied = event(action.uid, 'replied', action.now, `${firstName(action.threadId)} replied: ready to schedule`, {
+          sourceId: reply.id,
+        });
         next = withCase(next, {
           ...linked,
-          patientNotice: 'replied',
+          patientNotice: moved ? 'scheduled' : 'replied',
           updatedAt: action.now,
-          events: [
-            ...linked.events,
-            event(action.uid, 'replied', action.now, `${firstName(action.threadId)} replied: ready to schedule`, {
-              sourceId: reply.id,
-            }),
-          ],
+          events: moved
+            ? [...linked.events, replied, event(action.uid, 'ready', action.now, 'Moved the request to Ready To Schedule')]
+            : [...linked.events, replied],
         });
+        if (moved) {
+          next = pushUpdate(next, {
+            id: `agent-${action.uid}-ready`,
+            recordId: linked.recordId,
+            patch: { state: 'Ready To Schedule' },
+            note: `${firstName(action.threadId)} confirmed by text. Ready to schedule.`,
+            at: action.now,
+          });
+        }
       }
       if (viewing) return next;
       return pushToast(next, {
         id: `toast-${action.uid}`,
         title: `${firstName(action.threadId)} replied`,
-        detail: 'Ready to schedule. Mornings work best.',
+        detail: moved
+          ? 'Ready to schedule, and mornings work best. The agent moved the request to Ready To Schedule.'
+          : 'Ready to schedule. Mornings work best.',
         recordId: linked?.recordId,
         sourceId: reply.id,
       });
@@ -1230,6 +1610,27 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
   }
 }
 
+export interface ApproveOptions {
+  paced?: boolean;
+  memberId?: string;
+  answer?: string;
+}
+
+export interface Delegation {
+  /** The authorizer's side of it, logged as their line: "You asked me to …". */
+  said: string;
+  /** What the agent did, one line per step. */
+  did: string[];
+  /** Where things stand afterwards, shown in place of the flag. */
+  note: string;
+  /** Written to the record's notes as the agent. */
+  recordNote?: string;
+  /** Someone else who now has a task. */
+  task?: { name: string; assignedTo: string };
+  /** Prototype: the payer answers in a few seconds, as it does for requests submitted in this session. */
+  live?: boolean;
+}
+
 export interface AgentActions {
   patchSetup: (patch: Partial<AgentSetup>) => void;
   openSetup: (step?: number, agent?: keyof AgentTeam) => void;
@@ -1239,7 +1640,17 @@ export interface AgentActions {
   setTutorialStep: (step: number) => void;
   endTutorial: () => void;
   ensureCases: (records: AuthRecord[]) => void;
-  approve: (recordId: string) => void;
+  /** Tells the agents which requests have a visit on the schedule, keyed by record, with the date as shown. */
+  observeVisits: (visits: Record<string, string | null>) => void;
+  /**
+   * Sends the draft out. `paced` overrides how fast the portal session runs, and a member ID or answer
+   * settles a problem the agent found before submitting.
+   */
+  approve: (recordId: string, options?: ApproveOptions) => void;
+  /** Starts an extension on an approval that is running out, or picks up one the team already sent. */
+  extend: (recordId: string, request: ExtensionRequest, options: { said: string; pending?: boolean }) => void;
+  /** Hands the agent a follow-up on something it flagged, and records what it did about it. */
+  delegate: (recordId: string, order: Delegation) => void;
   /** On Assist, the authorizer submits in the portal and hands the reference back to the agent. */
   markSubmitted: (recordId: string, reference: string) => void;
   confirmUpdate: (recordId: string) => void;
@@ -1282,6 +1693,11 @@ export interface AgentContextValue {
   level: AgentLevel;
   /** True where Agent settings offers the level choice. */
   levels: boolean;
+  /**
+   * True where the agents look ahead (Agent 4): they check coverage and the payer's questions before
+   * asking for a review, and finish steps that need no judgment, like moving a request on after a patient says yes.
+   */
+  proactive: boolean;
   state: AgentState;
   actions: AgentActions;
 }
