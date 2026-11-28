@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
-import { hasAgentCasePage, hasAgentToday, isAgentEdition, usePrototypeVersion } from '../prototypeVersion';
+import { hasAgentCasePage, hasAgentToday, hasAgentsHome, isAgentEdition, usePrototypeVersion } from '../prototypeVersion';
 import type { TaskRow } from '../tasks';
 import {
   AGENT_TASK_EVENT,
@@ -37,6 +37,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const levels = hasAgentCasePage(version);
   // Agent 4's agents look ahead and finish steps that need no judgment.
   const proactive = hasAgentToday(version);
+  // Agent 4 and Agent 5 show a request in a list, with no browser beside it to watch a submission in.
+  const listed = proactive || hasAgentsHome(version);
   // The tutorial teaches review and approval, so it always runs at level 2.
   const level = levels && !state.tutorial.active ? state.setup.level : 2;
 
@@ -75,8 +77,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           recordId: agentCase.recordId,
           key,
           level,
-          // With no browser on the Today page to watch, a submission Autopilot starts runs at full speed.
-          paced: paced && !proactive,
+          // With no browser on the page to watch, a submission Autopilot starts runs at full speed.
+          paced: paced && !listed,
           now: nowIso(),
           uid: uid(),
         }),
@@ -98,7 +100,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(handle);
       timers.current.delete(key);
     }
-  }, [state.cases, state.smsPending, state.toasts, state.setup, on, level, paced, proactive]);
+  }, [state.cases, state.smsPending, state.toasts, state.setup, on, level, paced, proactive, listed]);
 
   useEffect(() => {
     const pending = timers.current;

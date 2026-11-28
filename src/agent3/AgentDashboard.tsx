@@ -509,7 +509,7 @@ function Home({ cases, onOpenAgent, onOpenRecord }: { cases: AgentCase[]; onOpen
 }
 
 /** Shown until setup is finished, since the agents hold no requests before then. */
-function Welcome() {
+export function Welcome() {
   const { actions } = useAgent();
   return (
     <div className="mx-auto flex min-h-full w-full max-w-[640px] flex-col items-center justify-center gap-4 px-6 py-10 text-center">

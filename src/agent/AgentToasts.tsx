@@ -1,21 +1,24 @@
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { hasAgentsHome, usePrototypeVersion } from '../prototypeVersion';
 import { useAgent } from './agentStore';
 import { AgentMark } from './ui';
 
 /** Short notices when a payer or patient answers while the authorizer is doing something else. */
 export default function AgentToasts() {
   const { state, actions, proactive } = useAgent();
-  // Agent 4 tells the news on the open request itself, so a notice about that request would repeat it.
-  const toasts = proactive ? state.toasts.filter((toast) => toast.recordId !== state.openRecordId) : state.toasts;
+  const { version } = usePrototypeVersion();
+  // Agent 4 and Agent 5 tell the news on the open request itself, so a notice about that request would repeat it.
+  const inPlace = proactive || hasAgentsHome(version);
+  const toasts = inPlace ? state.toasts.filter((toast) => toast.recordId !== state.openRecordId) : state.toasts;
   // The tour narrates each reply itself, so a toast on top of it would say the same thing twice.
   if (toasts.length === 0 || state.tutorial.active) return null;
 
   return createPortal(
     <div
       aria-live="polite"
-      // Agent 4 keeps its actions and the way to the next item along the bottom right, so notices sit at the top.
-      className={`fixed z-[9990] flex w-[340px] flex-col gap-2 ${proactive ? 'top-2' : 'bottom-4'}`}
+      // Agent 4 and Agent 5 keep a request's actions along the right, so notices sit at the top, clear of them.
+      className={`fixed z-[9990] flex w-[340px] flex-col gap-2 ${inPlace ? 'top-2' : 'bottom-4'}`}
       // Sits left of the inbox panel when it is open.
       style={{ right: state.comm.open ? 404 : 16 }}
     >

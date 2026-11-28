@@ -11,7 +11,7 @@ import { applyFilters, EMPTY_FILTERS, isFiltersEmpty } from './FilterPanel';
 import type { Filters } from './FilterPanel';
 import BulkActions from './BulkActions';
 import AuthDetailPanel from './AuthDetailPanel';
-import { hasAgentCasePage, hasAgentDashboard, hasAgentToday, usePrototypeVersion } from '../prototypeVersion';
+import { hasAgentCasePage, hasAgentDashboard, hasAgentToday, hasAgentsHome, usePrototypeVersion } from '../prototypeVersion';
 import { OPEN_CREATE_AUTH_EVENT } from './CreateAuthDrawer';
 import type { AuthRecord, AuthState, TimelineEntry } from '../types';
 import { migrateAuthState } from '../types';
@@ -33,6 +33,8 @@ import { Standing, TodayStatusCell } from '../agent4/parts';
 import { bookedVisits, onDay } from '../agent4/schedule';
 import TodayPage from '../agent4/TodayPage';
 import { INITIAL_TODAY, TODAY_HOME, markDone, type TodayView } from '../agent4/view';
+import AgentsHome from '../agent5/AgentsHome';
+import { INITIAL_AGENTS_VIEW, type AgentsView } from '../agent5/view';
 import { initialPackage, type PackageState, type PackageUpdate, type PortalSubmission } from '../cart/packageState';
 import { AgentStatusCell, AgentTrackerHeader } from '../agent/TrackerAgent';
 import type { AgentCase, RecordUpdate } from '../agent/types';
@@ -661,6 +663,9 @@ export default function PriorAuthTracker2({
   // Agent 4 opens on Today instead. What is open there outlives a trip to a request's page or the table.
   const today = hasAgentToday(version);
   const [todayView, setTodayView] = useState<TodayView>(INITIAL_TODAY);
+  // Agent 5 opens on the agents list, where a request is read and acted on in place.
+  const agentsHome = hasAgentsHome(version);
+  const [agentsView, setAgentsView] = useState<AgentsView>(INITIAL_AGENTS_VIEW);
   const [displayOpen, setDisplayOpen] = useState(false);
   const [orderBy, setOrderBy] = useState<OrderField>('startDate');
   const [orderDir, setOrderDir] = useState<'asc' | 'desc'>('desc');
@@ -774,6 +779,13 @@ export default function PriorAuthTracker2({
           setDashboardView({ kind: 'home' });
         }
         setTodayView((before) => ({ ...before, selected: recordId }));
+      } else if (agentsHome && agentCases[recordId]) {
+        // In Agent 5 a request opens in place in its agent's table, for the same reason.
+        if (selectedRecordId !== recordId) {
+          setSelectedRecordId(null);
+          setDashboardView({ kind: 'home' });
+        }
+        setAgentsView((before) => ({ ...before, openRow: recordId }));
       } else {
         setSelectedRecordId(recordId);
       }
@@ -783,9 +795,12 @@ export default function PriorAuthTracker2({
     if (agentFocus) agentActions.consumeFocus();
   }, [agentFocus, agentActions]);
 
-  // The tutorial follows along with whichever request is on screen: on its own page, or open in Today.
+  // The tutorial follows along with whichever request is on screen: on its own page, open in Today,
+  // or open in place on the agents list.
   const todayOnScreen = today && dashboardView.kind !== 'table';
-  const openRecordId = selectedRecordId ?? (todayOnScreen ? todayView.selected : null);
+  const agentsOnScreen = agentsHome && dashboardView.kind !== 'table';
+  const openRecordId =
+    selectedRecordId ?? (todayOnScreen ? todayView.selected : agentsOnScreen ? agentsView.openRow : null);
   useEffect(() => {
     agentActions.setOpenRecord(openRecordId);
     return () => agentActions.setOpenRecord(null);
@@ -911,6 +926,18 @@ export default function PriorAuthTracker2({
       return new Set(filteredRecords.map((r) => r.id));
     });
   }, [filteredRecords]);
+
+  /** Selects or clears a set of rows together, for a table that lists only some of the records. */
+  const handleSelectMany = useCallback((ids: string[], selected: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (selected) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }, []);
 
   const handleToggleExpand = useCallback((groupKey: string) => {
     setCollapsedGroups((prev) => {
@@ -1201,10 +1228,60 @@ export default function PriorAuthTracker2({
           onAddNote={handleAddNote}
           onDeleteNote={handleDeleteNote}
           onBack={() => { setSelectedRecordId(null); setTableCollapsed(false); }}
-          backLabel={todayOnScreen ? 'Back to Today' : undefined}
+          backLabel={todayOnScreen ? 'Back to Today' : agentsOnScreen ? 'Back to agents' : undefined}
           renderDecision={today ? renderBrief : undefined}
           renderStatus={today ? renderStanding : undefined}
         />
+      </main>
+    );
+  }
+
+  if (agentsOnScreen) {
+    return (
+      <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
+        <AgentsHome
+          records={dashboardRecords}
+          view={agentsView}
+          onViewChange={setAgentsView}
+          onOpenTable={() => setDashboardView({ kind: 'table' })}
+          onOpenRecord={(recordId) => {
+            // The request is left open in place, so Back returns to it where it was.
+            setAgentsView((before) => ({ ...before, openRow: recordId }));
+            setSelectedRecordId(recordId);
+          }}
+          selectedIds={selectedIds}
+          onToggleSelect={handleToggleSelect}
+          onSelectMany={handleSelectMany}
+          renderAssignee={(record) => (
+            <AssigneeCell
+              record={record}
+              isOpen={assigneeDropdownId === record.id}
+              onToggle={() => setAssigneeDropdownId((prev) => (prev === record.id ? null : record.id))}
+              onAssign={(names) => handleAssignRecord(record.id, names)}
+              onClose={() => setAssigneeDropdownId(null)}
+            />
+          )}
+        />
+        <BulkActions
+          selectedCount={selectedIds.size}
+          onClear={handleClearSelection}
+          onAssignOwner={handleBulkAssignOwner}
+          onChangeState={handleBulkChangeState}
+          onAddTags={handleBulkAddTags}
+          onAddNote={handleBulkAddNote}
+          onArchive={handleBulkArchive}
+          onDelete={handleBulkDelete}
+          owners={allOwners}
+          allTags={allTags}
+        />
+        {assignmentPrompt && (
+          <AssignmentMessageModal
+            assigneeNames={assignmentPrompt.addedNames}
+            patientName={assignmentPrompt.record.patient.name}
+            onSubmit={handleAssignmentMessage}
+            onClose={() => setAssignmentPrompt(null)}
+          />
+        )}
       </main>
     );
   }
@@ -1267,7 +1344,7 @@ export default function PriorAuthTracker2({
 
       {!isDetailOpen && (
       <>
-      {(hasAgentDashboard(version) || today) && (
+      {(hasAgentDashboard(version) || today || agentsHome) && (
         <div className="flex items-center px-4 pt-3">
           <AgentViewSwitch
             view="table"

@@ -4,8 +4,20 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 // "Agent 2" is a duplicate of Agent, so the two can change separately later.
 // "Agent 3" is Agent 2 with the agents dashboard as the main page.
 // "Agent 4" is Agent 3 with the Today page as the main page: what needs attention, why, and what to do.
+// "Agent 5" is Agent 3 with the agents list as the main page: each agent opens into a table of its
+// requests grouped by whose move it is, and a request opens in place with the steps to take.
 // "Shopping Cart" is a duplicate of P1.
-export const PROTOTYPE_VERSIONS = ['P00', 'P0', 'P1', 'Shopping Cart', 'Agent', 'Agent 2', 'Agent 3', 'Agent 4'] as const;
+export const PROTOTYPE_VERSIONS = [
+  'P00',
+  'P0',
+  'P1',
+  'Shopping Cart',
+  'Agent',
+  'Agent 2',
+  'Agent 3',
+  'Agent 4',
+  'Agent 5',
+] as const;
 
 export type PrototypeVersion = (typeof PROTOTYPE_VERSIONS)[number];
 
@@ -17,13 +29,21 @@ const EDITION_EVENT = 'prior-auth:prototype-version';
 const SELECTED_KEY = 'prior-auth:prototype-version-selected';
 
 /** True for the agent prototypes. */
-export function isAgentEdition(version: PrototypeVersion): version is 'Agent' | 'Agent 2' | 'Agent 3' | 'Agent 4' {
-  return version === 'Agent' || version === 'Agent 2' || version === 'Agent 3' || version === 'Agent 4';
+export function isAgentEdition(
+  version: PrototypeVersion,
+): version is 'Agent' | 'Agent 2' | 'Agent 3' | 'Agent 4' | 'Agent 5' {
+  return (
+    version === 'Agent' ||
+    version === 'Agent 2' ||
+    version === 'Agent 3' ||
+    version === 'Agent 4' ||
+    version === 'Agent 5'
+  );
 }
 
 /** Agent 2 and later open a request on its own page, show the agent's browser, and offer agent levels. */
 export function hasAgentCasePage(version: PrototypeVersion): boolean {
-  return version === 'Agent 2' || version === 'Agent 3' || version === 'Agent 4';
+  return version === 'Agent 2' || version === 'Agent 3' || version === 'Agent 4' || version === 'Agent 5';
 }
 
 /** Agent 3 opens on the agents dashboard, with the authorization table one click away. */
@@ -37,6 +57,14 @@ export function hasAgentDashboard(version: PrototypeVersion): boolean {
  */
 export function hasAgentToday(version: PrototypeVersion): boolean {
   return version === 'Agent 4';
+}
+
+/**
+ * Agent 5 opens on the agents list. It has Agent 3's two agents and requests, but a request is read
+ * and acted on in the list itself, without leaving for its own page.
+ */
+export function hasAgentsHome(version: PrototypeVersion): boolean {
+  return version === 'Agent 5';
 }
 
 /** The edition the chart package should render for a tracker version. */

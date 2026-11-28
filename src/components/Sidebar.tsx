@@ -89,16 +89,46 @@ const navGroups: NavGroup[] = [
   },
 ];
 
+// The Air logo's own artwork, drawn in a 66 by 40 box: the mark's two strokes, then the letters A, i and r.
+const AIR_MARK_PATHS = [
+  'M16.8243 14.7113C16.8243 16.2469 18.0572 17.4918 19.5781 17.4918H24.1036C25.4444 17.4918 26.5314 18.5894 26.5314 19.9433C26.5314 21.2972 25.4444 22.3947 24.1036 22.3947H22.8431C16.0856 22.3947 10.6077 16.8634 10.6077 10.0401C10.6077 8.3611 11.9556 7 13.6184 7L13.716 7C15.4327 7 16.8243 8.40521 16.8243 10.1386V14.7113Z',
+  'M11.1671 25.2887C11.1671 23.7531 9.93423 22.5082 8.41337 22.5082H3.8878C2.54696 22.5082 1.46 21.4106 1.46 20.0567C1.46 18.7028 2.54696 17.6053 3.8878 17.6053H5.14836C11.9058 17.6053 17.3837 23.1366 17.3837 29.9599C17.3837 31.6389 16.0358 33 14.373 33H14.2754C12.5587 33 11.1671 31.5948 11.1671 29.8614V25.2887Z',
+];
+const AIR_WORD_PATHS = [
+  'M31.4064 27.8748L38.5872 12.2572H42.4538L49.6566 27.8748H45.9006L44.3761 24.3497H36.444L34.9195 27.8748H31.4064ZM37.6813 21.5162L37.5046 21.9401H43.3155L43.1387 21.5162L40.4211 15.1129L37.6813 21.5162Z',
+  'M51.1678 14.6444V12.1679H54.3714V14.6444H51.1678ZM51.1678 27.8748V15.693H54.3714V27.8748H51.1678Z',
+  'M56.6255 27.8748V15.693H59.8295V17.9241C60.7572 16.34 62.2155 15.4476 64.1822 15.4476C64.3145 15.4476 64.3809 15.4476 64.4914 15.4699V18.2811C64.1599 18.2365 63.8284 18.2142 63.4969 18.2142C61.9504 18.2142 60.5144 18.8389 59.8295 20.0214V27.8748H56.6255Z',
+];
+
+/** The mark on its own, for the collapsed sidebar. Cropped to the mark at the logo's own scale. */
+function AirMark() {
+  return (
+    <svg viewBox="0 6 28 28" fill="currentColor" className="h-7 w-7 shrink-0 text-shell-fg" role="img" aria-label="Air">
+      {AIR_MARK_PATHS.map((d) => (
+        <path key={d} fillRule="evenodd" clipRule="evenodd" d={d} />
+      ))}
+    </svg>
+  );
+}
+
 function AirLogo() {
   return (
-    <div className="flex items-center gap-1.5 h-8 px-2">
-      <svg viewBox="0 0 20 20" className="w-[18px] h-[18px] text-shell-fg" aria-hidden="true">
-        <path
-          d="M2.6 12.1 8 9.7l-.6-4.3a1 1 0 0 1 1.6-.9l2 1.6 2.5-2.5a1.4 1.4 0 1 1 2 2l-2.5 2.5 1.6 2a1 1 0 0 1-.9 1.6l-4.3-.6-2.4 5.4a.8.8 0 0 1-1.5-.2l-.6-3.5-3.5-.6a.8.8 0 0 1-.2-1.5Z"
-          fill="currentColor"
-        />
+    <div className="flex h-8 items-center px-2">
+      {/* Pulled left by the artwork's own margin, so the mark lines up with the menu below. */}
+      <svg
+        viewBox="0 0 66 40"
+        fill="currentColor"
+        className="-ml-[1.5px] h-10 w-[66px] shrink-0 text-shell-fg"
+        role="img"
+        aria-label="Air"
+      >
+        {AIR_MARK_PATHS.map((d) => (
+          <path key={d} fillRule="evenodd" clipRule="evenodd" d={d} />
+        ))}
+        {AIR_WORD_PATHS.map((d) => (
+          <path key={d} d={d} />
+        ))}
       </svg>
-      <span className="text-[17px] font-bold tracking-tight text-shell-fg">Air</span>
     </div>
   );
 }
@@ -253,12 +283,7 @@ export default function Sidebar({ collapsed, activePage, onPageChange, onExpand 
           title="Expand sidebar"
           className="flex items-center justify-center h-8 mx-2 mt-2 rounded-lg hover:bg-black/5 transition-colors"
         >
-          <svg viewBox="0 0 20 20" className="w-[18px] h-[18px] text-shell-fg" aria-hidden="true">
-            <path
-              d="M2.6 12.1 8 9.7l-.6-4.3a1 1 0 0 1 1.6-.9l2 1.6 2.5-2.5a1.4 1.4 0 1 1 2 2l-2.5 2.5 1.6 2a1 1 0 0 1-.9 1.6l-4.3-.6-2.4 5.4a.8.8 0 0 1-1.5-.2l-.6-3.5-3.5-.6a.8.8 0 0 1-.2-1.5Z"
-              fill="currentColor"
-            />
-          </svg>
+          <AirMark />
         </button>
         <nav className="flex flex-col gap-0.5 px-2 mt-4 overflow-y-auto">
           {railItems.map((item) => {

@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Check, MousePointerClick } from 'lucide-react';
-import { hasAgentDashboard, hasAgentToday, usePrototypeVersion } from '../prototypeVersion';
+import { hasAgentDashboard, hasAgentToday, hasAgentsHome, usePrototypeVersion } from '../prototypeVersion';
 import { useAgent, type AgentActions } from './agentStore';
 import { firstName, portalById } from './scripts';
 import type { AgentState } from './types';
@@ -15,8 +15,8 @@ const TOUR_LENGTH = LAST_STEP - FIRST_TOUR_STEP;
 /** On the Today page the text is sent from the request itself, which saves the trip to the inbox. */
 const TODAY_TOUR_LENGTH = TOUR_LENGTH - 1;
 
-/** Where the tour starts: the table's queue, the Agent 3 dashboard, or the Agent 4 Today page. */
-type TourHome = 'table' | 'dashboard' | 'today';
+/** Where the tour starts: the table's queue, the Agent 3 dashboard, the Agent 4 Today page, or the Agent 5 agents list. */
+type TourHome = 'table' | 'dashboard' | 'today' | 'agents';
 const POPOVER_WIDTH = 320;
 const GAP = 14;
 const PAD = 6;
@@ -396,6 +396,92 @@ function todayCoach(
   }
 }
 
+/**
+ * On the agents list a request never leaves the page: it opens under its row, is reviewed and
+ * approved there, and stays open as it moves from one agent to the other.
+ */
+function agentsCoach(
+  step: number,
+  state: AgentState,
+  actions: AgentActions,
+  base: { label: string; next: () => void; reopen: NonNullable<Coach['recover']> },
+): Coach | null {
+  const demo = state.cases[DEMO_RECORD];
+  if (!demo) return null;
+  const { label, next, reopen } = base;
+  const patient = demo.snapshot.patientName;
+  const first = firstName(patient);
+  const payer = demo.snapshot.payerName;
+  const portal = portalById(demo.portalId);
+
+  switch (step) {
+    case 2:
+      return {
+        label,
+        title: 'Two agents, and one group that waits on you',
+        body: "One agent drafts each request and the other watches for the payer's answer. Each lists its requests by whose move they are. Needs your decision is the only group that waits on you.",
+        target: tour('agent-card-needs-you'),
+        placement: 'bottom',
+        dim: true,
+        next,
+        recover: reopen,
+      };
+    case 3:
+      return {
+        label,
+        title: 'Open a request the agent drafted',
+        body: `${patient}'s ${payer} request is ready for your review. It opens right here, under its row.`,
+        target: tour(`agent-row-${DEMO_RECORD}`),
+        placement: 'bottom',
+        dim: true,
+        action: `Click ${first}'s row`,
+        recover: reopen,
+      };
+    case 4:
+      return {
+        label,
+        title: 'What the agent did',
+        body: `It read the chart, matched each ${payer} criterion to where it is documented, and built the packet. Nothing has been sent. The steps you can take are on the right.`,
+        target: tour('agent-case'),
+        placement: 'bottom',
+        dim: true,
+        next,
+        recover: reopen,
+      };
+    case 5: {
+      const blocked = !state.setup.portals.includes(portal.id);
+      return {
+        label,
+        title: 'You decide when it goes out',
+        body: `Look the draft over first. Approving it then lets the agent sign in to ${portal.name}, fill in the form, and attach the packet.`,
+        target: tour('agent-approve'),
+        placement: 'left',
+        dim: true,
+        action: 'Click Review draft, then Approve and submit',
+        recover: blocked
+          ? {
+              label: `Connect ${portal.name} for me`,
+              run: () => actions.patchSetup({ portals: [...state.setup.portals, portal.id] }),
+            }
+          : reopen,
+      };
+    }
+    case 6:
+      return {
+        label,
+        title: 'The agent takes it from here',
+        body: `It submits in ${portal.name} and hands the request to the payer response agent, which checks the portal, your email, fax, and voicemail for the answer. The request stays open as it moves. A real payer takes days. This one takes a few seconds.`,
+        target: tour('agent-case'),
+        placement: 'bottom',
+        dim: false,
+        waiting: demo.stage === 'awaiting_payer' ? `Waiting for ${payer} to reply` : `Submitting to ${portal.name}`,
+        recover: reopen,
+      };
+    default:
+      return null;
+  }
+}
+
 /** On the Agent 3 dashboard the queue is a panel to read, and in the table it is a filter to click. */
 function tourCoach(state: AgentState, actions: AgentActions, home: TourHome): Coach | null {
   const { step } = state.tutorial;
@@ -413,6 +499,10 @@ function tourCoach(state: AgentState, actions: AgentActions, home: TourHome): Co
 
   if (home === 'today') {
     const coach = todayCoach(step, state, actions, { label, next, reopen });
+    if (coach) return coach;
+  }
+  if (home === 'agents') {
+    const coach = agentsCoach(step, state, actions, { label, next, reopen });
     if (coach) return coach;
   }
 
@@ -591,7 +681,13 @@ const TODAY_NEXT_UP = [
 export default function AgentTutorial() {
   const { state, actions } = useAgent();
   const { version } = usePrototypeVersion();
-  const home: TourHome = hasAgentToday(version) ? 'today' : hasAgentDashboard(version) ? 'dashboard' : 'table';
+  const home: TourHome = hasAgentToday(version)
+    ? 'today'
+    : hasAgentsHome(version)
+      ? 'agents'
+      : hasAgentDashboard(version)
+        ? 'dashboard'
+        : 'table';
   const today = home === 'today';
   const { active, step } = state.tutorial;
   const { setup, setupModal, comm, filter, openRecordId } = state;
