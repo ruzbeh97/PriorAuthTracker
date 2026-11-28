@@ -1,4 +1,4 @@
-import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { useMemo, useState, type ComponentProps, type PointerEvent, type ReactNode } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, CreditCard, FileText, MonitorPlay, Plus, Search, X } from 'lucide-react';
 import type { AuthRecord } from '../types';
 import AuthDetailPanel from '../components/AuthDetailPanel';
@@ -10,6 +10,7 @@ import {
   BlockedDecision,
   CaseBody,
   CriteriaList,
+  CriteriaPeek,
   DraftDecision,
   SourceCard,
   StageTrack,
@@ -91,6 +92,55 @@ function packetLockedReason(stage: AgentCase['stage']): string | null {
     default:
       return 'The packet was already submitted, so documents can no longer be added.';
   }
+}
+
+const SIDE_MIN = 320;
+const SIDE_MAX = 760;
+
+/** The edge between the side column and the documents, dragged to give either more room. */
+function ResizeHandle({ width, onResize }: { width: number; onResize: (width: number) => void }) {
+  const start = (event: PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const handle = event.currentTarget;
+    handle.setPointerCapture(event.pointerId);
+    const fromX = event.clientX;
+    const fromWidth = width;
+    const move = (next: globalThis.PointerEvent) => {
+      onResize(Math.min(SIDE_MAX, Math.max(SIDE_MIN, fromWidth + next.clientX - fromX)));
+    };
+    const stop = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', stop);
+      handle.removeEventListener('pointercancel', stop);
+      document.body.style.removeProperty('cursor');
+      document.body.style.removeProperty('user-select');
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', stop);
+    handle.addEventListener('pointercancel', stop);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the side panel"
+      aria-valuenow={width}
+      aria-valuemin={SIDE_MIN}
+      aria-valuemax={SIDE_MAX}
+      tabIndex={0}
+      onPointerDown={start}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowLeft') onResize(Math.max(SIDE_MIN, width - 24));
+        if (event.key === 'ArrowRight') onResize(Math.min(SIDE_MAX, width + 24));
+      }}
+      title="Drag to resize"
+      className="group absolute inset-y-0 -right-1.5 z-10 flex w-3 cursor-col-resize justify-center outline-none"
+    >
+      <span className="h-full w-0.5 bg-transparent transition-colors group-hover:bg-primary/40 group-focus-visible:bg-primary group-active:bg-primary" />
+    </div>
+  );
 }
 
 /** Height of three chart rows, so the list opens showing the three most recent and scrolls for the rest. */
@@ -186,12 +236,14 @@ function DecisionCard({
   onWatchLive,
   onReplay,
   onOpenFiles,
+  onEvidence,
 }: {
   agentCase: AgentCase;
   record: AuthRecord;
   onWatchLive: () => void;
   onReplay: (run: AgentRun, at: number) => void;
   onOpenFiles: () => void;
+  onEvidence: (criterion: Criterion) => void;
 }) {
   const { state, actions } = useAgent();
   const chip = stageChip(agentCase);
@@ -257,14 +309,7 @@ function DecisionCard({
       {agentCase.stage !== 'monitoring' && <StageTrack stage={agentCase.stage} />}
       <p className="text-[13px] font-medium leading-5 text-text-primary">{caseSummary(agentCase, criteria)}</p>
       {body}
-      <button
-        type="button"
-        onClick={onOpenFiles}
-        className="inline-flex items-center gap-1 self-start text-xs font-medium text-primary hover:underline"
-      >
-        <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
-        Criteria, packet, and chart files
-      </button>
+      <CriteriaPeek agentCase={agentCase} onEvidence={onEvidence} onOpenFiles={onOpenFiles} />
     </section>
   );
 }
@@ -274,6 +319,8 @@ export interface DecisionHandlers {
   onWatchLive: () => void;
   onReplay: (run: AgentRun, at: number) => void;
   onOpenFiles: () => void;
+  /** Shows the chart document behind one of the payer's criteria. */
+  onEvidence: (criterion: Criterion) => void;
 }
 
 interface AgentCasePageProps {
@@ -314,6 +361,8 @@ export default function AgentCasePage({
   const ordered = useMemo(() => [...packet, ...others], [packet, others]);
 
   const [tab, setTab] = useState<Tab>('agent');
+  const [sideWidth, setSideWidth] = useState<number | null>(null);
+  const width = sideWidth ?? (tab === 'authorization' ? 440 : 400);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = ordered.find((doc) => doc.id === selectedId) ?? ordered[0];
   const selectedIndex = selected ? ordered.indexOf(selected) : -1;
@@ -384,7 +433,8 @@ export default function AgentCasePage({
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className={`flex ${tab === 'authorization' ? 'w-[440px]' : 'w-[400px]'} shrink-0 flex-col border-r border-outline`}>
+        <aside style={{ width }} className="relative flex shrink-0 flex-col border-r border-outline">
+          <ResizeHandle width={width} onResize={setSideWidth} />
           <div role="tablist" className="flex shrink-0 gap-4 border-b border-outline px-4">
             {(Object.keys(TAB_LABELS) as Tab[]).map((key) => (
               <button
@@ -423,6 +473,7 @@ export default function AgentCasePage({
                     onWatchLive: () => setView('browser'),
                     onReplay: replayRun,
                     onOpenFiles: () => setTab('files'),
+                    onEvidence: showEvidence,
                   })
                 ) : (
                   <DecisionCard
@@ -431,6 +482,7 @@ export default function AgentCasePage({
                     onWatchLive={() => setView('browser')}
                     onReplay={replayRun}
                     onOpenFiles={() => setTab('files')}
+                    onEvidence={showEvidence}
                   />
                 )
               }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
@@ -213,6 +213,60 @@ export function CriteriaList({
             <Plus className="h-3.5 w-3.5" strokeWidth={2} />
             Add a rule for {payer}
           </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The payer's criteria, opened in place on a request's card so the authorizer can check the match
+ * without leaving the conversation. The full packet and chart are one more click.
+ */
+export function CriteriaPeek({
+  agentCase,
+  onEvidence,
+  onOpenFiles,
+}: {
+  agentCase: AgentCase;
+  onEvidence?: (criterion: Criterion) => void;
+  onOpenFiles: () => void;
+}) {
+  const { state } = useAgent();
+  const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) panel.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [open]);
+  const criteria = criteriaWithRules(agentCase, state.setup.payerRules);
+  const met = criteria.filter((row) => row.met).length;
+  const filesButton = (
+    <button
+      type="button"
+      onClick={onOpenFiles}
+      className="inline-flex items-center gap-1 self-start text-xs font-medium text-primary hover:underline"
+    >
+      <Paperclip className="h-3.5 w-3.5" strokeWidth={1.75} />
+      Open the packet and chart files
+    </button>
+  );
+  if (criteria.length === 0) return filesButton;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <button
+        type="button"
+        onClick={() => setOpen((before) => !before)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1 self-start text-xs font-medium text-primary hover:underline"
+      >
+        {open ? <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} /> : <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />}
+        {open ? 'Hide' : 'Show'} {agentCase.snapshot.payerName} criteria ({met} of {criteria.length} met)
+      </button>
+      {open && (
+        <div ref={panel} className="flex flex-col gap-3 rounded-lg border border-outline bg-white p-3">
+          <CriteriaList agentCase={agentCase} onEvidence={onEvidence} />
+          <div className="border-t border-outline pt-2.5">{filesButton}</div>
         </div>
       )}
     </div>

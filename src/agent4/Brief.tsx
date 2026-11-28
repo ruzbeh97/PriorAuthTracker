@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { CalendarDays, CircleCheck, CircleDollarSign, Clock, FileText, HeartPulse, Paperclip } from 'lucide-react';
+import { CalendarDays, CircleCheck, CircleDollarSign, Clock, HeartPulse, Paperclip } from 'lucide-react';
 import type { DecisionHandlers } from '../agent2/AgentCasePage';
-import { CriteriaList, SourceCard } from '../agent/AgentCasePanel';
+import { CriteriaList, CriteriaPeek, SourceCard } from '../agent/AgentCasePanel';
 import { useAgent } from '../agent/agentStore';
 import { phaseStart } from '../agent/portalRun';
 import { formatWhen, stageChip } from '../agent/scripts';
@@ -358,10 +358,7 @@ export function BriefCard({
           stopped && stoppedIssue ? () => handlers.onReplay(stopped, phaseStart(stopped, stoppedIssue.step)) : undefined
         }
       />
-      <button type="button" onClick={handlers.onOpenFiles} className={`inline-flex items-center gap-1 self-start ${LINK_BUTTON}`}>
-        <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
-        Criteria, packet, and chart files
-      </button>
+      <CriteriaPeek agentCase={agentCase} onEvidence={handlers.onEvidence} onOpenFiles={handlers.onOpenFiles} />
     </section>
   );
 }
