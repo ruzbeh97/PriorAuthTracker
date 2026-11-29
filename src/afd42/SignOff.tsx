@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { ConfidenceTag } from '../afd/parts';
 import { useQuickAction } from '../afd/quick';
 import { Button, Checkbox, Modal } from '../afd/ui';
 import { payerName, plural, type WorkItem } from '../afd/work';
@@ -83,7 +82,6 @@ export function SignOff({
                     <span className="font-medium">{action?.label}.</span> {action?.effect}
                   </p>
                 </div>
-                <ConfidenceTag level="sure" short />
               </li>
             );
           })}

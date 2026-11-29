@@ -5,7 +5,6 @@ import { LEVEL_STEP, formatWhen, levelName } from '../agent/scripts';
 import type { AgentCase } from '../agent/types';
 import { buildFeed, patientList, type FeedItem } from '../agent3/model';
 import QueryContainer from '../agent3/QueryContainer';
-import { ConfidenceTag } from './parts';
 import { useQuickAction } from './quick';
 import {
   Alert,
@@ -22,12 +21,10 @@ import {
   type Choice,
 } from './ui';
 import {
-  AMOUNT_SOURCE,
   SCOPES,
   duration,
   exposure,
   measuresOf,
-  money,
   needsYou,
   payerName,
   percent,
@@ -204,7 +201,6 @@ export function SignOffSeveral({
                   <span className="font-medium">{action?.label}.</span> {action?.effect}
                 </p>
               </div>
-              <ConfidenceTag level="sure" short />
             </li>
           );
         })}
@@ -324,11 +320,10 @@ export function MeasureCards({ items, wide = false }: { items: WorkItem[]; wide?
         subtitle="Booked visits with no approval yet"
         value={String(open.visits)}
         unit={open.visits === 1 ? 'visit' : 'visits'}
-        info={AMOUNT_SOURCE}
+        info="Visits on the schedule that no approval covers yet, until the payer says yes."
       >
         {open.visits > 0 ? (
           <>
-            <Tag tone="warning">About {money(open.amount)}</Tag>
             <span>{plural(open.patients.length, 'patient')}</span>
           </>
         ) : (

@@ -7,14 +7,14 @@ import { inScope, needsYou, plural, stateTone, workItems, type Lane, type Scope,
 /**
  * Agent 4.2's reading of the work. It is Agent 4.1's, with three things the design review asked
  * for: every count comes from one place, a denied request says so, and an item at risk names what
- * waiting costs instead of saying "Now".
+ * waiting does instead of saying "Now".
  */
 
 /** The agents call something urgent when it goes wrong within this many business days. */
 const NOW_WITHIN = 2;
 
-/** Visits that already happened with no approval in place, which is money the clinic may not see. */
-function unpaidVisits(item: WorkItem): number {
+/** Visits that already happened with no approval in place. */
+function uncoveredVisits(item: WorkItem): number {
   return item.facts.coverage.approved ? 0 : item.record.visitsCompleted;
 }
 
@@ -25,11 +25,11 @@ function unpaidVisits(item: WorkItem): number {
  */
 function withConsequence(item: WorkItem): WorkItem {
   if (item.lane !== 'risk' || item.due) return item;
-  const unpaid = unpaidVisits(item);
-  if (unpaid === 0) return { ...item, due: { label: 'care on hold', tone: 'warning' } };
+  const uncovered = uncoveredVisits(item);
+  if (uncovered === 0) return { ...item, due: { label: 'care on hold', tone: 'warning' } };
   return {
     ...item,
-    due: { label: `${plural(unpaid, 'visit')} unpaid`, tone: 'warning' },
+    due: { label: `${plural(uncovered, 'visit')} without approval`, tone: 'warning' },
     // A rank is business days times a hundred, plus the kind of item to break a tie.
     rank: (NOW_WITHIN + 0.5) * 100 + (item.rank % 100),
   };
@@ -110,7 +110,7 @@ export function bucketOf(item: WorkItem): Bucket {
 }
 
 export interface Counts {
-  /** Waiting costs care or payment. */
+  /** Waiting puts care on hold. */
   atRisk: number;
   /** The agent has done its part and only a sign-off is left. */
   readyToFinish: number;

@@ -27,7 +27,7 @@ import { CURRENT_USER } from '../tasks';
 import { TRACK_GROUPS, attentionItems, digest, type AttentionItem } from './attention';
 import Brief from './Brief';
 import { DoneTick, DueChip, KindIcon } from './parts';
-import { bookedVisits, dollars } from './schedule';
+import { bookedVisits } from './schedule';
 import { LINK_BUTTON, PRIMARY_BUTTON, SECONDARY_BUTTON, SMALL_BUTTON } from './styles';
 import { TODAY_HOME, countRows, markDone, nextOpen, openRows, rowsFor, type Counts, type Row, type TodayView } from './view';
 
@@ -370,7 +370,6 @@ function Briefing({
   // A visit stays uncovered until the payer says yes, whoever is chasing it, so every item counts here.
   const atRisk = rows.filter((row) => row.item.uncovered.visits > 0);
   const visits = atRisk.reduce((sum, row) => sum + row.item.uncovered.visits, 0);
-  const amount = atRisk.reduce((sum, row) => sum + row.item.uncovered.amount, 0);
   const inHand = atRisk.filter((row) => row.section === 'track' || row.checked).length;
   const lines = digest(items, state);
   const feed = useMemo(() => buildFeed(items.map((item) => item.agentCase)), [items]);
@@ -440,7 +439,7 @@ function Briefing({
                   </span>
                 </p>
                 <p className="text-[13px] leading-5 text-text-secondary">
-                  {amount > 0 ? `About ${dollars(amount)} in visits, across ` : 'Across '}
+                  Across 
                   {plural(atRisk.length, 'patient')}: {atRisk.map((row) => row.item.facts.first).join(', ')}.
                   {inHand > 0 &&
                     ` The agents are already working on ${

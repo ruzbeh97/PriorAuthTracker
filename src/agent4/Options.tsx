@@ -439,7 +439,6 @@ function ConfirmOptions({ item, onActed }: OptionsProps) {
             value: `${formatAuthDate(patch.startDate ?? '', '--')} to ${formatAuthDate(patch.endDate ?? '', '--')}`,
           },
           { label: 'State', value: patch.state },
-          { label: 'Confidence', value: patch.confidence },
         ];
   return (
     <Choice

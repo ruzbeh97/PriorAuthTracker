@@ -737,7 +737,6 @@ function ConfirmUpdate({ agentCase, source }: { agentCase: AgentCase; source?: C
       value: `${formatAuthDate(patch.startDate ?? '', '--')} to ${formatAuthDate(patch.endDate ?? '', '--')}`,
     },
     { label: 'State', value: patch.state },
-    { label: 'Confidence', value: patch.confidence },
   ];
 
   return (

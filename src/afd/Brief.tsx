@@ -8,11 +8,9 @@ import { actorOf, isLogEvent } from '../agent3/model';
 import { teamNotes, type Stake } from '../agent4/attention';
 import { shortDate } from '../agent4/schedule';
 import Actions, { Feedback, type ActionsProps } from './Actions';
-import { ConfidenceTag, StateStatus, WhenTag } from './parts';
-import { Alert, Button, Disclosure, Emblem, Icon, IconButton, Infocon, LinkButton, Modal, Tag, TextField } from './ui';
+import { StateStatus, WhenTag } from './parts';
+import { Alert, Button, Disclosure, Emblem, Icon, IconButton, LinkButton, Modal, Tag, TextField } from './ui';
 import {
-  AMOUNT_SOURCE,
-  CONFIDENCE,
   ME,
   fullDay,
   payerAliases,
@@ -52,7 +50,6 @@ function Source({ message }: { message: CommMessage }) {
 
 const STAKE_ROWS: Array<{ key: keyof Stake; label: string; icon: string }> = [
   { key: 'care', label: 'Care', icon: 'favorite' },
-  { key: 'payment', label: 'Payment', icon: 'payments' },
   { key: 'timing', label: 'Timing', icon: 'schedule' },
 ];
 
@@ -60,7 +57,7 @@ function hasStake(stake: Stake): boolean {
   return STAKE_ROWS.some((row) => !!stake[row.key]);
 }
 
-/** What is at risk if the item waits: the patient's care, the clinic's payment, and the clock. */
+/** What is at risk if the item waits: the patient's care and the clock. */
 function Stakes({ stake }: { stake: Stake }) {
   const rows = STAKE_ROWS.filter((row) => stake[row.key]);
   if (rows.length === 0) return null;
@@ -74,11 +71,6 @@ function Stakes({ stake }: { stake: Stake }) {
           </dt>
           <dd className="ds-body-s min-w-[180px] flex-1 text-fg-primary">
             {polish(stake[key]!)}
-            {key === 'payment' && /\$/.test(stake[key]!) && (
-              <span className="ml-0.5 inline-flex align-middle">
-                <Infocon label="Where this amount comes from">{AMOUNT_SOURCE}</Infocon>
-              </span>
-            )}
           </dd>
         </div>
       ))}
@@ -352,7 +344,7 @@ function Coverage({ item }: { item: WorkItem }) {
       {unapproved && (
         <Alert tone="warning">
           {plural(record.visitsCompleted, 'visit')} already happened with no approval in place. {record.visitsCompleted === 1 ? 'It' : 'They'} may not
-          be paid unless {payerName(facts.payer)} approves care from the first visit.
+          be covered unless {payerName(facts.payer)} approves care from the first visit.
         </Alert>
       )}
       {coverage.booked.length > 0 && (
@@ -474,17 +466,6 @@ function Evidence({ item, onEvidence }: { item: WorkItem; onEvidence?: (criterio
   );
 }
 
-/** How sure the agent is, and what that rests on. */
-function ConfidenceNote({ item }: { item: WorkItem }) {
-  if (!item.confidence) return null;
-  return (
-    <p className="ds-body-s flex flex-wrap items-start gap-x-2 text-fg-secondary">
-      <ConfidenceTag level={item.confidence.level} />
-      <span className="min-w-[200px] flex-1 pt-0.5">{polish(item.confidence.text)}</span>
-    </p>
-  );
-}
-
 export interface BriefProps extends Pick<ActionsProps, 'onWatchLive' | 'onWatchStop'> {
   item: WorkItem;
   /**
@@ -510,7 +491,7 @@ export default function Brief({ item, layout, paced = false, acted = false, onAc
   const { state } = useAgent();
   const waiting = item.lane !== 'track';
   const sources = item.sourceIds.flatMap((id) => state.messages.find((message) => message.id === id) ?? []).slice(0, 2);
-  const meaning = !!item.why || !!item.confidence || hasStake(item.stake);
+  const meaning = !!item.why || hasStake(item.stake);
   const risk = item.lane === 'risk' ? riskLine(item) : '';
   const actions = { item, paced, onActed, onWatchLive, onWatchStop };
   // A row opened in place has the room of a page.
@@ -550,7 +531,6 @@ export default function Brief({ item, layout, paced = false, acted = false, onAc
     <Section title="What It Means">
       {item.why && <p className={`text-fg-primary ${page ? 'ds-body-m' : 'ds-body-s'} max-w-[68ch]`}>{polish(item.why)}</p>}
       <Stakes stake={item.stake} />
-      <ConfidenceNote item={item} />
     </Section>
   );
 
@@ -559,8 +539,7 @@ export default function Brief({ item, layout, paced = false, acted = false, onAc
       <article aria-label={headline} className="@container flex flex-col gap-4">
         {head}
         {sourceList}
-        <ConfidenceNote item={item} />
-        <Actions {...actions} show="main" />
+          <Actions {...actions} show="main" />
         <Disclosure label="Details and Other Options">
           <div className="flex flex-col gap-5">
             <Actions {...actions} show="rest" />
@@ -624,19 +603,5 @@ export default function Brief({ item, layout, paced = false, acted = false, onAc
         <Log item={item} />
       </div>
     </article>
-  );
-}
-
-/** What the scale's three levels mean, for a legend. */
-export function ConfidenceLegend() {
-  return (
-    <ul className="flex flex-col gap-1.5">
-      {(Object.keys(CONFIDENCE) as Array<keyof typeof CONFIDENCE>).map((level) => (
-        <li key={level} className="ds-body-s flex flex-wrap items-center gap-x-2 text-fg-secondary">
-          <ConfidenceTag level={level} />
-          {CONFIDENCE[level].means}
-        </li>
-      ))}
-    </ul>
   );
 }

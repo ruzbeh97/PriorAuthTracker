@@ -684,15 +684,6 @@ export default function AuthDetailPanel({ record, allRecords, onClose, onReassig
                 <DetailRow label="Visits Completed" value={String(record.visitsCompleted)} />
                 <DetailRow label="Scheduled Visits" value={String(record.visitsScheduled)} />
                 <DetailRow label="Remaining Visits" value={visitsRemaining > 0 ? `${visitsRemaining} (${unscheduled} unscheduled)` : '0'} />
-                {record.confidence && (
-                  <div className="flex items-center gap-2 py-0.5">
-                    <span className="w-[150px] shrink-0 text-sm leading-[22px] text-accent-700">Confidence</span>
-                    <div className="flex items-center gap-1">
-                      <CheckCircle className="w-5 h-5 text-status-active" strokeWidth={1.5} />
-                      <span className="text-sm leading-[22px] text-text-disabled">{record.confidence}</span>
-                    </div>
-                  </div>
-                )}
               </>
             )}
             {!cptPanel && (
@@ -2546,19 +2537,6 @@ function AuthWorkflowFields({
       />
     </div>
   );
-  const confidence = (
-    <div className="flex items-center gap-2 py-0.5">
-      <span className="w-[150px] shrink-0 text-sm leading-[22px] text-accent-700">Confidence</span>
-      {record.confidence ? (
-        <div className="flex items-center gap-1">
-          <CheckCircle className="w-5 h-5 text-status-active" strokeWidth={1.5} />
-          <span className="text-sm leading-[22px] text-text-disabled">{record.confidence}</span>
-        </div>
-      ) : (
-        <span className="text-sm leading-[22px] text-text-disabled">--</span>
-      )}
-    </div>
-  );
   const state = (
     <div className="flex items-start gap-2 py-1">
       <span className="w-[150px] shrink-0 text-sm leading-[22px] text-accent-700">State</span>
@@ -2610,7 +2588,6 @@ function AuthWorkflowFields({
         {provider}
         {facility}
         {notes}
-        {confidence}
         {state}
         {assigned}
         {tags}

@@ -3,7 +3,7 @@ import type { AuthRecord } from '../types';
 import { useAgent } from '../agent/agentStore';
 import { snapshotFor } from '../agent/scripts';
 import { AGENT_IDS } from '../agent3/model';
-import { AgentName, ConfidenceTag, StateStatus, WhenTag } from '../afd/parts';
+import { AgentName, StateStatus, WhenTag } from '../afd/parts';
 import { BatchNotice, ScopeSwitch } from '../afd/Shell';
 import { Button, Chip, DotStatus, Icon, IconButton, Tag } from '../afd/ui';
 import type { AfdView, Shown } from '../afd/view';
@@ -272,7 +272,6 @@ export function Table({
                               <span className="ds-support flex flex-wrap items-center gap-x-2 text-fg-secondary">
                                 {/* An active approval's sentence is its visit count, so the line under it would only say it twice. */}
                                 {!/visits? used/.test(sentence) && usageLine(item)}
-                                {item.confidence && item.lane !== 'track' && <ConfidenceTag level={item.confidence.level} short />}
                               </span>
                             </td>
                           )}

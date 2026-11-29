@@ -31,13 +31,13 @@ export function inScope(record: AuthRecord, scope: Scope): boolean {
 }
 
 /**
- * Where an item sits on the page. Something is at risk when waiting costs care or payment. It is
+ * Where an item sits on the page. Something is at risk when waiting puts care on hold. It is
  * ready to finish when the agent has done its part and only a sign-off is left.
  */
 export type Lane = 'risk' | 'finish' | 'soon' | 'track';
 
 export const LANES: Record<Lane, { title: string; note: string }> = {
-  risk: { title: 'At Risk', note: 'Waiting costs care or payment' },
+  risk: { title: 'At Risk', note: 'Waiting puts care on hold' },
   finish: { title: 'Ready to Finish', note: 'Only your sign-off is left' },
   soon: { title: 'Coming Up', note: 'Can wait a day or two' },
   track: { title: 'On Track', note: 'With the agents' },
@@ -180,7 +180,7 @@ export function payerAliases(name: string): string[] {
 
 /**
  * Visits used against visits approved, said in words. Visits done without an approval are spelled
- * out, since each one is money the clinic may not see.
+ * out.
  */
 export function usageLine(item: WorkItem): string {
   const { record, facts } = item;
@@ -199,7 +199,7 @@ export function usageLine(item: WorkItem): string {
 
 /** What an item puts at risk, in one line for a row. Care comes first, since it is the patient's. */
 export function riskLine(item: WorkItem): string {
-  return item.stake.care ?? item.stake.timing ?? item.stake.payment ?? '';
+  return item.stake.care ?? item.stake.timing ?? '';
 }
 
 export function plural(count: number, one: string, many = `${one}s`): string {
@@ -224,7 +224,6 @@ export function polish(text: string): string {
 
 export interface Exposure {
   visits: number;
-  amount: number;
   patients: string[];
   /** How many of those the agents or someone else is already chasing. */
   inHand: number;
@@ -235,20 +234,9 @@ export function exposure(items: WorkItem[]): Exposure {
   const open = items.filter((item) => item.uncovered.visits > 0);
   return {
     visits: open.reduce((sum, item) => sum + item.uncovered.visits, 0),
-    amount: open.reduce((sum, item) => sum + item.uncovered.amount, 0),
     patients: open.map((item) => item.facts.first),
     inHand: open.filter((item) => item.lane === 'track').length,
   };
-}
-
-/** Where the dollar figures come from, said wherever one is shown. */
-export const AMOUNT_SOURCE =
-  'Estimated from the clinic’s fee schedule: the contracted rate for the visit type or service, times the visits not covered. It is not a claim amount.';
-
-const DOLLARS = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-
-export function money(amount: number): string {
-  return DOLLARS.format(Math.round(amount));
 }
 
 const DAY = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });

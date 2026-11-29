@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarDays, CircleCheck, CircleDollarSign, Clock, HeartPulse, Paperclip } from 'lucide-react';
+import { CalendarDays, CircleCheck, Clock, HeartPulse, Paperclip } from 'lucide-react';
 import type { DecisionHandlers } from '../agent2/AgentCasePage';
 import { CriteriaList, CriteriaPeek, SourceCard } from '../agent/AgentCasePanel';
 import { useAgent } from '../agent/agentStore';
@@ -10,17 +10,16 @@ import { AgentChip } from '../agent/ui';
 import { formatAuthDateFromDate } from '../utils';
 import { teamNotes, type AttentionItem, type Stake } from './attention';
 import Options from './Options';
-import { ConfidenceNote, ContextLabel, KindIcon, Standing, Step } from './parts';
+import { ContextLabel, KindIcon, Standing, Step } from './parts';
 import { shortDate } from './schedule';
 import { LINK_BUTTON } from './styles';
 
 const STAKE_ROWS = [
   { key: 'care', label: 'Care', Icon: HeartPulse },
-  { key: 'payment', label: 'Payment', Icon: CircleDollarSign },
   { key: 'timing', label: 'Timing', Icon: Clock },
 ] as const;
 
-/** What is at risk if the item waits: the patient's care, the clinic's payment, and the clock. */
+/** What is at risk if the item waits: the patient's care, and the clock. */
 function StakeList({ stake, narrow = false }: { stake: Stake; narrow?: boolean }) {
   const rows = STAKE_ROWS.filter((row) => stake[row.key]);
   if (rows.length === 0) return null;
@@ -271,7 +270,7 @@ export default function Brief({ item, acted = false, onActed }: BriefProps) {
   const { state } = useAgent();
   const attention = item.section !== 'track';
   const sources = messagesFor(item.sourceIds, state.messages).slice(0, 2);
-  const hasMeaning = !!item.why || !!item.confidence || STAKE_ROWS.some((row) => item.stake[row.key]);
+  const hasMeaning = !!item.why || STAKE_ROWS.some((row) => item.stake[row.key]);
 
   return (
     <article className="flex flex-col gap-5">
@@ -300,7 +299,6 @@ export default function Brief({ item, acted = false, onActed }: BriefProps) {
             <Step number={2} title="What it means">
               {item.why && <p className="text-sm leading-[22px] text-text-primary">{item.why}</p>}
               <StakeList stake={item.stake} />
-              {item.confidence && <ConfidenceNote confidence={item.confidence} />}
             </Step>
           )}
         </div>
@@ -347,7 +345,6 @@ export function BriefCard({
       <p className="text-[13px] leading-5 text-text-primary">{item.happened}</p>
       {item.why && <p className="text-[13px] leading-5 text-text-secondary">{item.why}</p>}
       <StakeList stake={item.stake} narrow />
-      {item.confidence && <ConfidenceNote confidence={item.confidence} />}
       <Options
         item={item}
         paced

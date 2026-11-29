@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { AgentName, ConfidenceTag, ServiceLine, StateStatus, WhenTag } from './parts';
+import { AgentName, ServiceLine, StateStatus, WhenTag } from './parts';
 import type { QuickAction } from './quick';
 import { bringIntoView } from './scroll';
 import { Assignee, Button, Checkbox, Icon, Spinner } from './ui';
@@ -104,7 +104,6 @@ export function ListRow({ item, selected = false, done = false, onOpen, quick, o
             </span>
           )}
           <QuickStep quick={quick} onQuick={onQuick} waiting={waiting} onUndo={onUndo} />
-          {item.confidence && !waiting && <ConfidenceTag level={item.confidence.level} short />}
         </div>
       )}
     </li>
@@ -159,7 +158,6 @@ export function BoardRow({
     <>
       <StateStatus item={item} />
       <AgentName agent={item.agent} />
-      {item.confidence && <ConfidenceTag level={item.confidence.level} />}
     </>
   );
   return (

@@ -1,9 +1,9 @@
 import type { AuthRecord } from '../types';
-import { clinicalProfile, hashOf } from '../cart/clinical';
+import { hashOf } from '../cart/clinical';
 import { parseAuthDate } from '../utils';
 
 // Everything here is synthetic prototype data. The tracker's mock records say how many visits are
-// booked but not when, and they carry no fee schedule or payer turnaround, so this file makes up
+// booked but not when, and they carry no payer turnaround, so this file makes up
 // steady values for each: the same record always gets the same dates and amounts.
 
 const DAY_MS = 86_400_000;
@@ -155,37 +155,6 @@ export function coverageFor(record: AuthRecord): Coverage {
     uncovered: booked.filter((date) => !covered.includes(date)),
     lastCovered: covered.at(-1) ?? null,
   };
-}
-
-const VISIT_RATE: Record<string, number> = { PT: 130, OT: 125, SLP: 140 };
-
-const SERVICE_VALUE: Record<string, number> = {
-  'knee-surgery': 4850,
-  'knee-imaging': 640,
-  injection: 310,
-  dme: 420,
-  labs: 180,
-};
-
-export interface Worth {
-  /** True for care that is paid by the visit. */
-  perVisit: boolean;
-  /** What the clinic expects to be paid: per visit, or for the whole service. */
-  amount: number;
-}
-
-/** Roughly what the care is worth to the clinic. Made-up round numbers, always shown with "about". */
-export function worthOf(record: AuthRecord): Worth {
-  const category = clinicalProfile(record).category;
-  const value = SERVICE_VALUE[category];
-  if (value) return { perVisit: false, amount: value };
-  const tag = record.tags.find((entry) => VISIT_RATE[entry]);
-  if (tag) return { perVisit: true, amount: VISIT_RATE[tag] };
-  return { perVisit: (record.orderCpts ?? []).length === 0 && !record.customOrder, amount: 120 };
-}
-
-export function dollars(amount: number): string {
-  return `$${Math.round(amount).toLocaleString('en-US')}`;
 }
 
 const TURNAROUND_DAYS: Record<string, number> = {

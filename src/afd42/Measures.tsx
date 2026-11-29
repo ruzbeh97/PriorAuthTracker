@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { ScopeSwitch } from '../afd/Shell';
 import { ScoreCard, Tag } from '../afd/ui';
-import { AGENT_TITLE, AMOUNT_SOURCE, SCOPES, duration, exposure, measuresOf, money, percent, plural, type Scope } from '../afd/work';
+import { AGENT_TITLE, SCOPES, duration, exposure, measuresOf, percent, plural, type Scope } from '../afd/work';
 import { Owner } from './parts';
 import type { Counts, Queue } from './queue';
 
@@ -80,11 +80,10 @@ export function Measures({ queue, scope, onScope }: { queue: Queue; scope: Scope
             subtitle="Booked visits with no approval yet"
             value={String(open.visits)}
             unit={open.visits === 1 ? 'visit' : 'visits'}
-            info={AMOUNT_SOURCE}
+            info="Visits on the schedule that no approval covers yet, until the payer says yes."
           >
             {open.visits > 0 ? (
               <>
-                <Tag tone="warning">About {money(open.amount)}</Tag>
                 <span>{plural(open.patients.length, 'patient')}</span>
               </>
             ) : (

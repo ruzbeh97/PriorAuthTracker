@@ -4,7 +4,7 @@ import { useAgent } from '../agent/agentStore';
 import { AGENTS_STEP, LEVEL_STEP } from '../agent/scripts';
 import { AGENTS, AGENT_IDS, settingsFacts, todayLine, type AgentId } from '../agent3/model';
 import Brief from './Brief';
-import { AgentName, ConfidenceTag, ServiceLine, StateStatus, WhenTag } from './parts';
+import { AgentName, ServiceLine, StateStatus, WhenTag } from './parts';
 import { useQuickAction, type QuickAction } from './quick';
 import { QuickStep } from './rows';
 import { useUndoable } from './undo';
@@ -145,7 +145,6 @@ function RequestRow({
           <span className="ds-body-s line-clamp-2 text-fg-primary">{polish(item.headline)}</span>
           <span className={`ds-support flex flex-wrap items-center gap-x-2 ${open ? 'text-fg-secondary' : 'text-fg-tertiary'}`}>
             {usageLine(item)}
-            {item.confidence && item.lane !== 'track' && <ConfidenceTag level={item.confidence.level} short />}
           </span>
         </td>
         <td className="px-2 py-2 align-top">

@@ -3,7 +3,6 @@ import {
   CalendarClock,
   Check,
   CircleCheck,
-  CircleHelp,
   CircleX,
   ClipboardCheck,
   Clock,
@@ -13,7 +12,6 @@ import {
   MessageSquareText,
   OctagonAlert,
   ShieldAlert,
-  ShieldCheck,
   TimerReset,
   UserRound,
   type LucideIcon,
@@ -23,7 +21,7 @@ import { useAgent } from '../agent/agentStore';
 import type { ChipTone } from '../agent/scripts';
 import { AgentStatusCell } from '../agent/TrackerAgent';
 import { AgentChip, Spinner } from '../agent/ui';
-import { attentionFor, type AttentionItem, type Certainty, type Confidence, type Due, type ItemKind, type Tone } from './attention';
+import { attentionFor, type AttentionItem, type Due, type ItemKind, type Tone } from './attention';
 import { TONE_CHIP, toneOf } from './styles';
 
 /** A date chip's tone, in the colours the tracker's stage chips use. */
@@ -127,28 +125,6 @@ export function DoneTick({ size = 28 }: { size?: number }) {
     >
       <Check style={{ width: size * 0.57, height: size * 0.57 }} strokeWidth={2.25} />
     </span>
-  );
-}
-
-const CERTAINTY: Record<Certainty, { label: string; Icon: LucideIcon; chip: string }> = {
-  sure: { label: 'Confident', Icon: ShieldCheck, chip: 'bg-[#e3f4e4] text-[#256b2a]' },
-  check: { label: 'Worth a check', Icon: ShieldAlert, chip: 'bg-[#fff1d6] text-[#8a5a00]' },
-  unsure: { label: 'Not sure', Icon: CircleHelp, chip: 'bg-[#fde8e7] text-[#b3261e]' },
-};
-
-/** How far the agent would vouch for what it just said, and what that rests on. */
-export function ConfidenceNote({ confidence }: { confidence: Confidence }) {
-  const { label, Icon, chip } = CERTAINTY[confidence.level];
-  return (
-    <div className="flex items-start gap-2.5">
-      <span
-        className={`mt-px inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium ${chip}`}
-      >
-        <Icon className="h-3.5 w-3.5" strokeWidth={2} />
-        {label}
-      </span>
-      <p className="min-w-0 flex-1 text-[13px] leading-5 text-text-secondary">{confidence.text}</p>
-    </div>
   );
 }
 

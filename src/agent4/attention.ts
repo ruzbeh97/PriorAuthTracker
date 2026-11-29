@@ -11,14 +11,11 @@ import {
   coverageFor,
   dayChip,
   dayPhrase,
-  dollars,
   onDay,
   shortDate,
   startOfToday,
   turnaroundDays,
-  worthOf,
   type Coverage,
-  type Worth,
 } from './schedule';
 
 /**
@@ -74,7 +71,6 @@ export interface Confidence {
 /** What is at risk if the item waits. */
 export interface Stake {
   care?: string;
-  payment?: string;
   timing?: string;
 }
 
@@ -91,7 +87,6 @@ export interface Facts {
   serviceText: string;
   coverage: Coverage;
   nextVisit: Date | null;
-  worth: Worth;
   /** Business days the payer usually takes. */
   turnaround: number;
   criteria: Criterion[];
@@ -134,8 +129,8 @@ export interface AttentionItem {
   next?: string;
   /** Messages the item rests on, most relevant first. */
   sourceIds: string[];
-  /** Booked visits nothing covers yet, and about what they are worth. */
-  uncovered: { visits: number; amount: number };
+  /** Booked visits nothing covers yet. */
+  uncovered: { visits: number };
   /** What to ask the payer for, on an approval that is running out. */
   extension?: ExtensionRequest;
   facts: Facts;
@@ -239,7 +234,6 @@ function buildFacts(record: AuthRecord, agentCase: AgentCase, state: AgentState)
     serviceText: lowerFirst(snapshot.service),
     coverage,
     nextVisit: coverage.booked[0] ?? null,
-    worth: worthOf(record),
     turnaround: turnaroundDays(snapshot.payerName),
     criteria,
     met: criteria.filter((row) => row.met).length,
@@ -256,12 +250,6 @@ function visitDue(date: Date): Due {
   const chip = dayChip(date);
   const label = chip === 'Today' || chip === 'Tomorrow' ? chip.toLowerCase() : chip;
   return { label: `Visit ${label}`, tone: businessDaysUntil(date) <= NOW_WITHIN ? 'danger' : 'warning' };
-}
-
-function paymentLine(facts: Facts): string {
-  return facts.worth.perVisit
-    ? `About ${dollars(facts.worth.amount)} a visit.`
-    : `About ${dollars(facts.worth.amount)} for this service.`;
 }
 
 function turnaroundLine(facts: Facts): string {
@@ -440,13 +428,6 @@ function careWhileWaiting(facts: Facts): string {
   return `${facts.first} can't be scheduled until ${facts.payer} approves.`;
 }
 
-/** Visits that already happened before any approval, which is money the clinic may not see. */
-function unpaidSoFar(record: AuthRecord, facts: Facts): string {
-  if (facts.coverage.approved || record.visitsCompleted <= 0 || !facts.worth.perVisit) return '';
-  const total = dollars(record.visitsCompleted * facts.worth.amount);
-  return ` ${capital(plural(record.visitsCompleted, 'visit'))} already happened without an approval, about ${total}.`;
-}
-
 function describeReview(record: AuthRecord, agentCase: AgentCase, facts: Facts, context: Context): Described {
   const { level } = context;
   const { first, payer, portal, provider } = facts;
@@ -471,7 +452,6 @@ function describeReview(record: AuthRecord, agentCase: AgentCase, facts: Facts, 
       why: `Payers extend on progress. The request leans on ${provider}'s latest progress note to show the goals that are left still need skilled care.`,
       stake: {
         care: `${first} has ${plural(left, 'approved visit')} left${facts.coverage.booked.length ? `, with ${facts.coverage.booked.length} on the schedule` : ''}.`,
-        payment: `About ${dollars(facts.worth.amount)} for each visit past the approval.`,
         timing: turnaroundLine(facts),
       },
       confidence: {
@@ -492,7 +472,6 @@ function describeReview(record: AuthRecord, agentCase: AgentCase, facts: Facts, 
         : undefined,
       stake: {
         care: `${first}'s ${facts.serviceText} can't be scheduled until this is overturned.`,
-        payment: paymentLine(facts),
         timing: `The appeal has to reach ${payer} by ${answerBy(facts)}.`,
       },
       confidence: {
@@ -511,7 +490,6 @@ function describeReview(record: AuthRecord, agentCase: AgentCase, facts: Facts, 
       why: 'A new member ID usually means the plan renewed and the card in the chart is the old one. A request filed under the old ID gets rejected, so the agent stopped to ask.',
       stake: {
         care: careWhileWaiting(facts),
-        payment: `${paymentLine(facts)}${unpaidSoFar(record, facts)}`,
         timing: turnaroundLine(facts),
       },
       confidence: {
@@ -531,7 +509,6 @@ function describeReview(record: AuthRecord, agentCase: AgentCase, facts: Facts, 
       why: `The agent doesn't estimate clinical answers. Each one is an attestation ${payer} can audit against the chart.`,
       stake: {
         care: careWhileWaiting(facts),
-        payment: `${paymentLine(facts)}${unpaidSoFar(record, facts)}`,
         timing: `With the score, ${payer} can decide the same day. Without it, the request goes to clinical review, which can take up to 14 days.`,
       },
       confidence: {
@@ -560,7 +537,6 @@ function describeReview(record: AuthRecord, agentCase: AgentCase, facts: Facts, 
         : `“${unmet[0].label}” isn't documented${unmet.length > 1 ? `, along with ${unmet.length - 1} more` : ''}. ${payer} is likely to ask for it or deny the request.`,
     stake: {
       care: careWhileWaiting(facts),
-      payment: `${paymentLine(facts)}${unpaidSoFar(record, facts)}`,
       timing: turnaroundLine(facts),
     },
     confidence:
@@ -596,7 +572,7 @@ function describeStopped(agentCase: AgentCase, facts: Facts): Described {
     why: question
       ? `The agent doesn't estimate clinical answers. Each one is an attestation ${payer} can audit against the chart.`
       : "The agent doesn't change insurance details on its own, because a request filed under the wrong member gets denied.",
-    stake: { care: careWhileWaiting(facts), payment: paymentLine(facts), timing: turnaroundLine(facts) },
+    stake: { care: careWhileWaiting(facts), timing: turnaroundLine(facts) },
     confidence: question
       ? { level: 'unsure', text: `Only ${facts.provider} can give the answer. The agent checked the chart and found none.` }
       : { level: 'check', text: 'The agent found a different member ID by name and date of birth. Check it against the current card.' },
@@ -616,7 +592,6 @@ function describeDenied(agentCase: AgentCase, facts: Facts): Described {
     why: agentCase.recommendation,
     stake: {
       care: `${first}'s ${facts.serviceText} can't be scheduled until this is overturned.`,
-      payment: paymentLine(facts),
       timing: `An appeal or a peer-to-peer review has to be asked for by ${answerBy(facts)}.`,
     },
     confidence: sourceConfidence(facts, agentCase, 'the reason'),
@@ -651,7 +626,6 @@ function describeConfirm(agentCase: AgentCase, facts: Facts, context: Context): 
       care: facts.nextVisit
         ? `${first}'s visit ${onDay(facts.nextVisit)} is covered once this is recorded.`
         : `${first} can be scheduled once this is recorded.`,
-      payment: paymentLine(facts),
     },
     confidence: sourceConfidence(facts, agentCase, 'the approval'),
     sourceIds: facts.source ? [facts.source.id] : [],
@@ -670,7 +644,6 @@ function describePatientText(record: AuthRecord, agentCase: AgentCase, facts: Fa
       why: `${first} asked and hasn't had an answer. The reply says the visits are approved and nothing else.`,
       stake: {
         care: `${first} can keep the visits on the schedule.`,
-        payment: `The tracker now shows ${extension.visitsAuthorized + extension.visits} approved visits.`,
       },
       confidence: { level: 'sure', text: 'The reply has no clinical detail. Read it before it goes.' },
       sourceIds: [...sourceIds, ...facts.fromPatient.map((message) => message.id).reverse()],
@@ -683,9 +656,6 @@ function describePatientText(record: AuthRecord, agentCase: AgentCase, facts: Fa
     why: `${first} doesn't know yet, and nothing can be booked until ${first} replies.`,
     stake: {
       care: record.endDate ? `Approved through ${formatAuthDate(record.endDate)}.` : undefined,
-      payment: facts.worth.perVisit
-        ? `About ${dollars(facts.worth.amount)} a visit, now covered.`
-        : `About ${dollars(facts.worth.amount)}, now covered.`,
     },
     confidence: {
       level: 'sure',
@@ -759,7 +729,6 @@ function describeExpiring(record: AuthRecord, facts: Facts): Described {
     why,
     stake: {
       care,
-      payment: `About ${dollars(facts.worth.amount)} for each visit past the approval.`,
       timing: `${payer} usually answers an extension request in about ${plural(facts.turnaround, 'business day')}.`,
     },
     confidence: {
@@ -793,7 +762,6 @@ function describeExtensionPending(record: AuthRecord, facts: Facts): Described {
         allBooked && coverage.lastCovered
           ? `${first} has ${plural(left, 'visit')} left, all booked. After the visit ${onDay(coverage.lastCovered)}, nothing more is covered.`
           : `${first} has ${plural(left, 'visit')} left of ${record.visitsAuthorized}.`,
-      payment: `About ${dollars(facts.worth.amount)} for each visit past the approval.`,
       timing: `${payer} usually answers in about ${plural(facts.turnaround, 'business day')} once it has what it asked for.`,
     },
     confidence: {
@@ -819,7 +787,6 @@ function describeVisitBeforeDecision(agentCase: AgentCase, facts: Facts): Descri
       : `${payer} usually takes about ${plural(facts.turnaround, 'business day')}, so the answer should come first. It is worth making sure.`,
     stake: {
       care: `${first} may have to be moved if ${payer} hasn't answered by ${dayPhrase(visit)}.`,
-      payment: `About ${dollars(facts.worth.amount)} if the visit goes ahead without an approval.`,
       timing: checked ? `The agent last checked ${portal} at ${formatWhen(checked)}.` : undefined,
     },
     confidence: {
@@ -833,7 +800,6 @@ function describeVisitBeforeDocs(agentCase: AgentCase, facts: Facts): Described 
   const { first, payer } = facts;
   const visit = facts.coverage.uncovered[0];
   const who = agentCase.task?.assignedTo ?? facts.provider;
-  const booked = facts.coverage.uncovered.length;
   const asked = agentCase.events.at(-1)?.at;
   return {
     headline: `Visit ${dayPhrase(visit)}, and the request is still waiting on ${who}`,
@@ -843,7 +809,6 @@ function describeVisitBeforeDocs(agentCase: AgentCase, facts: Facts): Described 
     why: `${payer} usually takes about ${plural(facts.turnaround, 'business day')} once the request is in, so every day the task waits leaves less room before the visit.`,
     stake: {
       care: `The visit ${onDay(visit)} isn't covered until ${payer} approves.`,
-      payment: `About ${dollars(booked * facts.worth.amount)} for the ${plural(booked, 'booked visit')}.`,
       timing: `To be answered in time, the request should go out by ${dayPhrase(sendBy(visit, facts.turnaround))}.`,
     },
     confidence: {
@@ -1124,7 +1089,6 @@ export function attentionFor(
     ...described,
     uncovered: {
       visits: uncoveredVisits,
-      amount: facts.worth.perVisit ? uncoveredVisits * facts.worth.amount : 0,
     },
     extension: kind === 'expiring' || kind === 'extension_pending' ? extensionFor(record, facts) : undefined,
     facts,

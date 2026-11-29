@@ -855,7 +855,7 @@ function VisitDecisionActions(props: ActionsProps) {
           changes={[{ field: 'Record note', to: 'Visit kept, may not be covered' }]}
           confirm={{
             title: `Keep ${first}’s visit without an approval?`,
-            body: `${first} is seen ${onDay(visit)} whether or not ${payer} has answered, and the visit may not be paid. The agent notes this on the record and stops flagging it.`,
+            body: `${first} is seen ${onDay(visit)} whether or not ${payer} has answered, and the visit may not be covered. The agent notes this on the record and stops flagging it.`,
           }}
           onRun={() => {
             onActed?.();

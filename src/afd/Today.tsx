@@ -11,15 +11,13 @@ import { useQuickAction } from './quick';
 import { ListRow, TrackRow } from './rows';
 import { useUndoable } from './undo';
 import { BatchNotice, Feed, PageBody, PageFrame, PageHeader, ScopeSwitch, SignOffSeveral, Welcome } from './Shell';
-import { Assignee, Button, Emblem, Icon, IconButton, LinkButton, ScoreCard, Tag } from './ui';
+import { Assignee, Button, Emblem, Icon, IconButton, LinkButton, ScoreCard } from './ui';
 import { countRows, markDone, nextOpen, shownRows, type AfdView, type Counts, type Shown } from './view';
 import {
-  AMOUNT_SOURCE,
   LANES,
   ME,
   exposure,
   inScope,
-  money,
   needsYou,
   payerName,
   plural,
@@ -358,11 +356,10 @@ function Summary({
             subtitle="Booked visits with no approval yet"
             value={String(open.visits)}
             unit={open.visits === 1 ? 'visit' : 'visits'}
-            info={AMOUNT_SOURCE}
+            info="Visits on the schedule that no approval covers yet, until the payer says yes."
           >
             {open.visits > 0 ? (
               <>
-                {open.amount > 0 && <Tag tone="warning">About {money(open.amount)}</Tag>}
                 <span>
                   {plural(open.patients.length, 'patient')}: {open.patients.join(', ')}.
                   {open.inHand > 0 &&

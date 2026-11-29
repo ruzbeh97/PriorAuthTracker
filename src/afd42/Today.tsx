@@ -5,10 +5,10 @@ import type { AgentLevel } from '../agent/types';
 import { Empty, ServiceLine, WhenTag } from '../afd/parts';
 import { useQuickAction } from '../afd/quick';
 import { BatchNotice, Feed, ScopeSwitch } from '../afd/Shell';
-import { Button, Emblem, Icon, LinkButton, ScoreCard, Tag } from '../afd/ui';
+import { Button, Emblem, Icon, LinkButton, ScoreCard } from '../afd/ui';
 import { useUndoable } from '../afd/undo';
 import type { AfdView, Shown } from '../afd/view';
-import { AMOUNT_SOURCE, LANES, ME, exposure, money, plural, polish, signOffLabel, type Lane, type Scope, type WorkItem } from '../afd/work';
+import { LANES, ME, exposure, plural, polish, signOffLabel, type Lane, type Scope, type WorkItem } from '../afd/work';
 import { TRACK_GROUPS, bucketOf, digestOf, type Counts } from './queue';
 import { ReadyRow, RiskRow, TrackRow } from './rows';
 import { SignOff } from './SignOff';
@@ -336,11 +336,10 @@ export function Summary({
             subtitle="Booked visits with no approval yet"
             value={String(open.visits)}
             unit={open.visits === 1 ? 'visit' : 'visits'}
-            info={AMOUNT_SOURCE}
+            info="Visits on the schedule that no approval covers yet, until the payer says yes."
           >
             {open.visits > 0 ? (
               <>
-                {open.amount > 0 && <Tag tone="warning">About {money(open.amount)}</Tag>}
                 <span>
                   {plural(open.patients.length, 'patient')}: {open.patients.join(', ')}.
                   {open.inHand > 0 &&

@@ -1,9 +1,8 @@
-import type { Certainty } from '../agent4/attention';
 import type { AgentId } from '../agent3/model';
 import { stateOf } from '../afd42/queue';
 import { hasReviewFixes, usePrototypeVersion } from '../prototypeVersion';
 import { DotStatus, Emblem, Icon, Tag } from './ui';
-import { AGENT_TITLE, CONFIDENCE, DUE_TONE, payerName, polish, stateTone, titleCase, type WorkItem } from './work';
+import { AGENT_TITLE, DUE_TONE, payerName, polish, stateTone, titleCase, type WorkItem } from './work';
 
 /** "Answer by Dec 12" is "By Dec 12" where a column already says the tag is a date. */
 function shortDue(label: string): string {
@@ -27,17 +26,6 @@ export function WhenTag({ item, done = false }: { item: WorkItem; done?: boolean
   if (item.lane === 'risk') return <Tag tone="danger">Now</Tag>;
   if (item.lane === 'soon') return <Tag tone="warning">Soon</Tag>;
   return null;
-}
-
-/** How far the agent would vouch for what it says, on the one scale every screen uses. */
-export function ConfidenceTag({ level, short = false }: { level: Certainty; short?: boolean }) {
-  const { label, tone, icon, means } = CONFIDENCE[level];
-  return (
-    <Tag size="xs" tone={tone} icon={icon} title={`${label}. ${means}`}>
-      {short ? label.replace(' Confidence', '') : label}
-      {short && <span className="sr-only"> confidence</span>}
-    </Tag>
-  );
 }
 
 /**
