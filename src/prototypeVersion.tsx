@@ -196,9 +196,9 @@ function loadVersion(): PrototypeVersion {
     const selected = window.localStorage.getItem(SELECTED_KEY);
     if (PROTOTYPE_VERSIONS.includes(selected as PrototypeVersion)) return selected as PrototypeVersion;
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    return PROTOTYPE_VERSIONS.includes(stored as PrototypeVersion) ? (stored as PrototypeVersion) : 'Agent 3';
+    return PROTOTYPE_VERSIONS.includes(stored as PrototypeVersion) ? (stored as PrototypeVersion) : 'AFD Agent 6';
   } catch {
-    return 'Agent 3';
+    return 'AFD Agent 6';
   }
 }
 
