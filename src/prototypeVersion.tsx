@@ -9,6 +9,9 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 // "Shopping Cart" is a duplicate of P1.
 // The "AFD" versions redo Agent 3, 4, and 5 in Design System 3.0, each with the fixes its design
 // critique asked for. They keep their original's structure and sit in their own group in the picker.
+// "AFD Agent 4.2" starts as a copy of "AFD Agent 4" (shown as Agent 4.1) and adds what a design
+// review of the three found missing: a Measures tab, the authorization table rebuilt in the same
+// look, one helper behind every count, a Denied state, and a queue that holds up on a busy day.
 export const PROTOTYPE_VERSIONS = [
   'P00',
   'P0',
@@ -22,11 +25,12 @@ export const PROTOTYPE_VERSIONS = [
   'AFD Agent 3',
   'AFD Agent 4',
   'AFD Agent 5',
+  'AFD Agent 4.2',
 ] as const;
 
 export type PrototypeVersion = (typeof PROTOTYPE_VERSIONS)[number];
 
-export type RedesignVersion = 'AFD Agent 3' | 'AFD Agent 4' | 'AFD Agent 5';
+export type RedesignVersion = 'AFD Agent 3' | 'AFD Agent 4' | 'AFD Agent 5' | 'AFD Agent 4.2';
 
 /**
  * Versions the picker lists under a heading of their own, with the name each goes by inside it.
@@ -38,11 +42,12 @@ export const VERSION_GROUPS: Array<{
   versions: Array<{ id: PrototypeVersion; label: string }>;
 }> = [
   {
-    name: 'Anthropic-Frontend-Design',
+    name: 'New Versions',
     short: 'AFD',
     versions: [
       { id: 'AFD Agent 3', label: 'Agent 3.1' },
       { id: 'AFD Agent 4', label: 'Agent 4.1' },
+      { id: 'AFD Agent 4.2', label: 'Agent 4.2' },
       { id: 'AFD Agent 5', label: 'Agent 5.1' },
     ],
   },
@@ -62,7 +67,15 @@ const SELECTED_KEY = 'prior-auth:prototype-version-selected';
 
 /** True for the versions redone in Design System 3.0. */
 export function isRedesign(version: PrototypeVersion): version is RedesignVersion {
-  return version === 'AFD Agent 3' || version === 'AFD Agent 4' || version === 'AFD Agent 5';
+  return version === 'AFD Agent 3' || version === 'AFD Agent 4' || version === 'AFD Agent 5' || version === 'AFD Agent 4.2';
+}
+
+/**
+ * True for Agent 4.2 only. It is Agent 4.1 with the fixes from the design review, so wherever the
+ * two differ the difference hangs on this, and Agent 3.1, 4.1, and 5.1 stay as they were.
+ */
+export function hasReviewFixes(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 4.2';
 }
 
 /** True for the agent prototypes. */
@@ -94,7 +107,7 @@ export function hasAgentDashboard(version: PrototypeVersion): boolean {
  * at risk, check coverage before asking for a review, and finish steps that need no judgment.
  */
 export function hasAgentToday(version: PrototypeVersion): boolean {
-  return version === 'Agent 4' || version === 'AFD Agent 4';
+  return version === 'Agent 4' || version === 'AFD Agent 4' || version === 'AFD Agent 4.2';
 }
 
 /**

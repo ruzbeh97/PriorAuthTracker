@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { UNGROUPED_VERSIONS, VERSION_GROUPS, usePrototypeVersion, type PrototypeVersion } from '../prototypeVersion';
+import { UNGROUPED_VERSIONS, VERSION_GROUPS, hasReviewFixes, usePrototypeVersion, type PrototypeVersion } from '../prototypeVersion';
 import { useAgent } from '../agent/agentStore';
+import { ME } from '../afd/work';
 import {
   BarChart3,
   Calendar,
@@ -162,6 +163,71 @@ function VersionOption({
   );
 }
 
+/**
+ * A demo control for Agent 4.2: a day with about 25 decisions instead of 7, to see how the queue
+ * holds up. It sits with the version picker because, like the version, it is about the prototype
+ * and not something the product would offer.
+ */
+function BusyDaySwitch() {
+  const { on, state, actions } = useAgent();
+  // The tour follows one request through the standard day, and the agents hold nothing until they are set up.
+  const blocked = !on || state.tutorial.active;
+  return (
+    <div className="mt-1 flex flex-col gap-1 border-t border-black/10 px-2 pb-1 pt-2">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          role="switch"
+          id="busy-day-switch"
+          aria-checked={state.busyDay}
+          aria-describedby="busy-day-hint"
+          disabled={blocked}
+          onClick={() => actions.setBusyDay(!state.busyDay)}
+          className="flex h-6 w-9 shrink-0 items-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <span className={`relative h-5 w-9 rounded-full ${state.busyDay ? 'bg-primary' : 'bg-black/45'}`}>
+            <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow ${state.busyDay ? 'left-[18px]' : 'left-0.5'}`} />
+          </span>
+        </button>
+        <label htmlFor="busy-day-switch" className={`text-[13px] text-shell-fg ${blocked ? '' : 'cursor-pointer'}`}>
+          Busy day (25 decisions)
+        </label>
+      </div>
+      <p id="busy-day-hint" className="text-xs leading-4 text-shell-fg-muted">
+        {blocked
+          ? 'Turn the agents on and finish the tour to use this.'
+          : state.busyDay
+            ? 'On. 18 more authorizations need you in Agent 4.2.'
+            : 'Adds 18 authorizations that need you to Agent 4.2.'}
+      </p>
+    </div>
+  );
+}
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts.at(-1)![0] : '')).toUpperCase();
+}
+
+/**
+ * Who is signed in. Agent 4.2 greets Jaime and lists Jaime's work under Mine, so the avatar is
+ * Jaime's there. The other versions keep the initials they have always shown.
+ */
+function UserAvatar() {
+  const { version } = usePrototypeVersion();
+  const signedIn = hasReviewFixes(version);
+  return (
+    <div
+      title={signedIn ? `Signed in as ${ME}` : undefined}
+      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-white ${
+        signedIn ? 'text-[12px]' : 'text-[11px]'
+      }`}
+    >
+      {signedIn ? initialsOf(ME) : 'RI'}
+    </div>
+  );
+}
+
 function PrototypeVersionPicker() {
   const { version, setVersion } = usePrototypeVersion();
   const [open, setOpen] = useState(false);
@@ -272,6 +338,7 @@ function PrototypeVersionPicker() {
                 );
               })}
             </div>
+            {hasReviewFixes(version) && <BusyDaySwitch />}
           </div>
         </div>
       )}
@@ -367,9 +434,7 @@ export default function Sidebar({ collapsed, activePage, onPageChange, onExpand 
         </nav>
         <div className="mt-auto px-2 pb-2">
           <div className="border-t border-black/10 pt-2 flex flex-col items-center gap-1">
-            <div className="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-[11px] font-semibold">
-              RI
-            </div>
+            <UserAvatar />
             <button className="flex items-center justify-center w-7 h-7 rounded-lg text-shell-fg-subtle hover:bg-black/5 transition-colors">
               <Settings className="w-4 h-4" strokeWidth={1.75} />
             </button>
@@ -440,9 +505,7 @@ export default function Sidebar({ collapsed, activePage, onPageChange, onExpand 
       <div className="mt-auto px-2 pb-2">
         <PrototypeVersionPicker />
         <div className="border-t border-black/10 pt-2 flex items-center gap-2">
-          <div className="w-7 h-7 rounded-full bg-primary text-white flex items-center justify-center text-[11px] font-semibold shrink-0">
-            RI
-          </div>
+          <UserAvatar />
           <button
             title="Settings"
             className="flex items-center justify-center w-7 h-7 rounded-lg text-shell-fg-subtle hover:bg-black/5 transition-colors"

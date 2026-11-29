@@ -1,5 +1,7 @@
 import type { Certainty } from '../agent4/attention';
 import type { AgentId } from '../agent3/model';
+import { stateOf } from '../afd42/queue';
+import { hasReviewFixes, usePrototypeVersion } from '../prototypeVersion';
 import { DotStatus, Emblem, Icon, Tag } from './ui';
 import { AGENT_TITLE, CONFIDENCE, DUE_TONE, payerName, polish, stateTone, titleCase, type WorkItem } from './work';
 
@@ -38,11 +40,17 @@ export function ConfidenceTag({ level, short = false }: { level: Certainty; shor
   );
 }
 
-/** The one status a request carries: the tracker's State. What the agents are doing about it is said in words beside it. */
+/**
+ * The one status a request carries: the tracker's State. What the agents are doing about it is said
+ * in words beside it. Agent 4.2 adds Denied as a state, and names an appeal or extension in flight,
+ * and since this is the one place a State is drawn, its list, panel, table, and request page agree.
+ */
 export function StateStatus({ item, className = '' }: { item: WorkItem; className?: string }) {
+  const { version } = usePrototypeVersion();
+  const { label, tone } = hasReviewFixes(version) ? stateOf(item) : { label: item.record.state, tone: stateTone(item.record.state) };
   return (
-    <DotStatus tone={stateTone(item.record.state)} className={className}>
-      {item.record.state}
+    <DotStatus tone={tone} className={className}>
+      {label}
     </DotStatus>
   );
 }

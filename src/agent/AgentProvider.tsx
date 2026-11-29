@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
-import { agentsLookAhead, hasAgentCasePage, hasAgentsHome, isAgentEdition, usePrototypeVersion } from '../prototypeVersion';
+import {
+  agentsLookAhead,
+  hasAgentCasePage,
+  hasAgentsHome,
+  hasReviewFixes,
+  isAgentEdition,
+  usePrototypeVersion,
+} from '../prototypeVersion';
 import type { TaskRow } from '../tasks';
 import {
   AGENT_TASK_EVENT,
@@ -45,6 +52,12 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     saveSetup(state.setup);
   }, [state.setup]);
+
+  // The busy day is Agent 4.2's. Its extra requests leave with it, so every other version has the day it always had.
+  const busyElsewhere = state.busyDay && !hasReviewFixes(version);
+  useEffect(() => {
+    if (busyElsewhere) dispatch({ type: 'demo/busy-day', on: false });
+  }, [busyElsewhere]);
 
   // First visit to the Agent version walks the authorizer through setup.
   useEffect(() => {
@@ -148,6 +161,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       startTutorial: () => dispatch({ type: 'tutorial/start' }),
       setTutorialStep: (step) => dispatch({ type: 'tutorial/step', step }),
       endTutorial: () => dispatch({ type: 'tutorial/end' }),
+      setBusyDay: (on) => dispatch({ type: 'demo/busy-day', on }),
       ensureCases: (records) => dispatch({ type: 'cases/ensure', records, now: nowIso() }),
       observeVisits: (visits) => dispatch({ type: 'cases/observe', visits }),
       approve: (recordId, options) =>

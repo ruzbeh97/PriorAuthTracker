@@ -2,8 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, Check, ChevronDown, Plus, Trash2, X } from 'lucide-react';
 import type { AuthRecord, AuthState } from '../types';
+import { dobFor } from '../afd42/demo';
 import { statesForAssignee, useAuthStateConfig } from '../authStates';
 import { mockAuthRecords } from '../data';
+import { hasReviewFixes, usePrototypeVersion } from '../prototypeVersion';
 import { formatAuthDateFromDate } from '../utils';
 
 export const OPEN_CREATE_AUTH_EVENT = 'patient-chart:open-create-auth';
@@ -63,6 +65,9 @@ const PATIENT_OPTIONS = (() => {
   }
   return patients.sort((a, b) => a.name.localeCompare(b.name));
 })();
+
+/** The same patients as Agent 4.2 knows them: each with a date of birth of their own. */
+const REVIEWED_PATIENT_OPTIONS = PATIENT_OPTIONS.map((patient) => ({ ...patient, dob: dobFor(patient.name, patient.dob) }));
 
 function patientLabel(patient: { name: string; dob: string; mrn: string }) {
   return patient.mrn ? `${patient.name} · ${patient.dob} · ${patient.mrn}` : `${patient.name} · ${patient.dob}`;
@@ -202,6 +207,7 @@ interface CreateAuthDrawerProps {
 
 export default function CreateAuthDrawer({ open, onClose, onCreate, defaults }: CreateAuthDrawerProps) {
   const [form, setForm] = useState<CreateAuthForm>(() => initialForm(defaults));
+  const patients = hasReviewFixes(usePrototypeVersion().version) ? REVIEWED_PATIENT_OPTIONS : PATIENT_OPTIONS;
   const stateConfig = useAuthStateConfig();
   // Only the states the assignee's group works, plus Archived as a manual escape hatch.
   const authStateOptions: Array<{ value: AuthState; description?: string }> = [
@@ -271,9 +277,9 @@ export default function CreateAuthDrawer({ open, onClose, onCreate, defaults }: 
                   : ''
               }
               placeholder="Select Patient"
-              options={PATIENT_OPTIONS.map(patientLabel)}
+              options={patients.map(patientLabel)}
               onChange={(value) => {
-                const selected = PATIENT_OPTIONS.find((patient) => patientLabel(patient) === value);
+                const selected = patients.find((patient) => patientLabel(patient) === value);
                 if (!selected) return;
                 setForm((prev) => ({
                   ...prev,

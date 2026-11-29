@@ -2,6 +2,8 @@ import type { DecisionHandlers } from '../agent2/AgentCasePage';
 import { phaseStart } from '../agent/portalRun';
 import type { AgentStage } from '../agent/types';
 import { PHASES, phaseIndex } from '../agent3/model';
+import { stateOf } from '../afd42/queue';
+import { hasReviewFixes, usePrototypeVersion } from '../prototypeVersion';
 import Brief from './Brief';
 import { StateStatus, WhenTag } from './parts';
 import { Icon, LinkButton, Stepper, type StepState } from './ui';
@@ -46,11 +48,14 @@ export function CaseBrief({ item, handlers, onActed }: { item: WorkItem; handler
 
 /** The request's one status for the page header: the tracker's State, with what the agents are doing about it in words. */
 export function CaseStatus({ item }: { item: WorkItem }) {
+  const { version } = usePrototypeVersion();
+  // Agent 4.2's State already names an appeal or extension in flight, so the words beside it would only say it again.
+  const said = hasReviewFixes(version) && stateOf(item).label.includes(' · ');
   return (
     <span className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
       {item.lane !== 'track' && <WhenTag item={item} />}
       <StateStatus item={item} />
-      <span className="ds-body-s hidden max-w-[320px] truncate text-fg-secondary min-[1280px]:inline">{polish(item.status)}</span>
+      {!said && <span className="ds-body-s hidden max-w-[320px] truncate text-fg-secondary min-[1280px]:inline">{polish(item.status)}</span>}
     </span>
   );
 }

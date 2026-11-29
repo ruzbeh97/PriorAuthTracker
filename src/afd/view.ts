@@ -18,6 +18,13 @@ export interface AfdView {
   agentFilter: AgentId | 'all';
   /** How many requests the last "approve several" sent, until the notice is dismissed. */
   batchSent: number | null;
+  /** Agent 4.2's three views of the same work. The other versions do not read it. */
+  tab: 'today' | 'measures' | 'table';
+  /**
+   * Agent 4.2: the item the authorizer just acted on while it was open, and where it sat. It keeps
+   * that place, ticked, until they move on, so the list does not jump under them.
+   */
+  spot: { id: string; lane: Lane; before: string | null } | null;
 }
 
 export const INITIAL_AFD_VIEW: AfdView = {
@@ -26,9 +33,12 @@ export const INITIAL_AFD_VIEW: AfdView = {
   done: {},
   trackOpen: false,
   boardTab: 'agents',
-  closedGroups: ['working', 'people', 'active', 'done'],
+  // "expired" is a group only Agent 4.2's table has.
+  closedGroups: ['working', 'people', 'active', 'done', 'expired'],
   agentFilter: 'all',
   batchSent: null,
+  tab: 'today',
+  spot: null,
 };
 
 /** One line of a list. */

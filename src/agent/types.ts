@@ -212,6 +212,11 @@ export interface AgentCase {
   outcome: Outcome;
   /** Only requests submitted in this session get a simulated reply. */
   live: boolean;
+  /**
+   * Set on a request whose payer takes its usual days, so no reply comes back within the session
+   * unless one is asked for. The requests seeded for a busy day carry it.
+   */
+  slowPayer?: boolean;
   /** What is missing, from the agent's own check or from the payer. */
   missing?: string;
   denialReason?: string;
@@ -342,4 +347,6 @@ export interface AgentState {
   filter: AgentBucket | null;
   /** Bumped when the demo data is reseeded, so the tracker starts from clean records. */
   epoch: number;
+  /** True while the demo's busy day is on, which adds requests that need the authorizer. Only Agent 4.2 offers it. */
+  busyDay: boolean;
 }

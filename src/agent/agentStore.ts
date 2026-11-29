@@ -42,6 +42,7 @@ import type {
   RecordUpdate,
   SourceChannel,
 } from './types';
+import { busyDaySeed, isBusyRecord } from './busyDay';
 import { QUICK_STEP_MS, issueStopsAt, runPhases } from './portalRun';
 
 const SETUP_KEY = 'prior-auth:agent-setup';
@@ -162,6 +163,7 @@ export function initialAgentState(): AgentState {
     openRecordId: null,
     filter: null,
     epoch: 0,
+    busyDay: false,
   };
 }
 
@@ -173,6 +175,7 @@ export type AgentAction =
   | { type: 'tutorial/start' }
   | { type: 'tutorial/step'; step: number }
   | { type: 'tutorial/end' }
+  | { type: 'demo/busy-day'; on: boolean }
   | { type: 'cases/ensure'; records: AuthRecord[]; now: string }
   | { type: 'cases/observe'; visits: Record<string, string | null> }
   | {
@@ -584,7 +587,7 @@ function finishSubmitting(state: AgentState, current: AgentCase, now: string, ui
     reference,
     run: undefined,
     recordings: endRun(current, now, 'submitted'),
-    live: true,
+    live: !current.slowPayer,
     updatedAt: now,
     events: [...current.events, event(uid, 'submitted', now, `${label} to ${portal}. Reference ${reference}`)],
   };
@@ -894,6 +897,48 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         focus: null,
         filter: null,
         epoch: state.epoch + 1,
+        // The tour follows one request through the standard day, so a busy day ends with the reseed.
+        busyDay: false,
+      };
+    }
+
+    case 'demo/busy-day': {
+      if (action.on === state.busyDay) return state;
+      if (action.on) {
+        const seed = busyDaySeed();
+        const fresh = seed.cases.filter((entry) => !state.cases[entry.recordId]);
+        return {
+          ...state,
+          busyDay: true,
+          cases: { ...state.cases, ...Object.fromEntries(fresh.map((entry) => [entry.recordId, entry])) },
+          messages: [...seed.messages.filter((message) => !state.messages.some((entry) => entry.id === message.id)), ...state.messages],
+          smsDrafts: { ...seed.smsDrafts, ...state.smsDrafts },
+        };
+      }
+      // Turning it off takes back everything the busy day added, whatever has happened to it since.
+      const patients = new Set(
+        Object.values(state.cases)
+          .filter((entry) => isBusyRecord(entry.recordId))
+          .map((entry) => entry.snapshot.patientName),
+      );
+      const keep = <T,>(record: Record<string, T>, drop: (key: string, value: T) => boolean): Record<string, T> =>
+        Object.fromEntries(Object.entries(record).filter(([key, value]) => !drop(key, value)));
+      const messages = state.messages.filter((message) => !isBusyRecord(message.recordId) && !(message.threadId && patients.has(message.threadId)));
+      return {
+        ...state,
+        busyDay: false,
+        cases: keep(state.cases, (recordId) => isBusyRecord(recordId)),
+        messages,
+        smsDrafts: keep(state.smsDrafts, (_patient, draft) => isBusyRecord(draft.recordId)),
+        smsPending: keep(state.smsPending, (patient) => patients.has(patient)),
+        recordLog: state.recordLog.filter((update) => !isBusyRecord(update.recordId)),
+        toasts: state.toasts.filter((toast) => !isBusyRecord(toast.recordId)),
+        comm:
+          (state.comm.messageId && !messages.some((message) => message.id === state.comm.messageId)) ||
+          (state.comm.threadId && patients.has(state.comm.threadId))
+            ? { ...state.comm, messageId: null, threadId: null }
+            : state.comm,
+        focus: state.focus && isBusyRecord(state.focus.recordId) ? null : state.focus,
       };
     }
 
@@ -911,6 +956,8 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       let cases = state.cases;
       for (const record of action.records) {
         if (cases[record.id]) continue;
+        // A busy day's records come with their requests. One still on the tracker as the day is turned off is on its way out.
+        if (isBusyRecord(record.id)) continue;
         const created = initialCaseFor(record, action.now);
         if (!created) continue;
         if (cases === state.cases) cases = { ...state.cases };
@@ -1193,7 +1240,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         stage: 'awaiting_payer',
         submitStep: SUBMIT_STEPS,
         reference,
-        live: true,
+        live: !current.slowPayer,
         updatedAt: action.now,
         events: [
           ...current.events,
@@ -1639,6 +1686,8 @@ export interface AgentActions {
   startTutorial: () => void;
   setTutorialStep: (step: number) => void;
   endTutorial: () => void;
+  /** Demo: adds or takes away the extra requests of a busy day. */
+  setBusyDay: (on: boolean) => void;
   ensureCases: (records: AuthRecord[]) => void;
   /** Tells the agents which requests have a visit on the schedule, keyed by record, with the date as shown. */
   observeVisits: (visits: Record<string, string | null>) => void;

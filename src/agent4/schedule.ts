@@ -93,6 +93,11 @@ const FIRST_VISIT_IN: Record<string, number> = {
   '27': 4,
   '24': 4,
   '11': 6,
+  // The busy day's records (see agent/busyDay.ts), which only exist while it is on.
+  'busy-3': 1,
+  'busy-4': 1,
+  'busy-13': 6,
+  'busy-17': 3,
 };
 
 /** Dates of the visits already on the schedule, soonest first, about two a week. */
