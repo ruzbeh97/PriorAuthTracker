@@ -1,7 +1,8 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Check, MousePointerClick } from 'lucide-react';
-import { hasAgentDashboard, hasAgentToday, hasAgentsHome, usePrototypeVersion } from '../prototypeVersion';
+import { bringIntoView, outOfSight } from '../afd/scroll';
+import { hasAgentDashboard, hasAgentToday, hasAgentsHome, isRedesign, usePrototypeVersion } from '../prototypeVersion';
 import { useAgent, type AgentActions } from './agentStore';
 import { firstName, portalById } from './scripts';
 import type { AgentState } from './types';
@@ -62,7 +63,7 @@ function sameBox(a: Box | null, b: Box | null): boolean {
  * Follows an element's position on screen, since tables scroll and panels slide in.
  * `roomy` is for pages whose targets can be as large as the window, which the Today page's are.
  */
-function useBox(selector: string | null, roomy = false): Box | null {
+function useBox(selector: string | null, roomy = false, follow = false): Box | null {
   const [found, setFound] = useState<{ selector: string; box: Box | null } | null>(null);
 
   useEffect(() => {
@@ -73,14 +74,21 @@ function useBox(selector: string | null, roomy = false): Box | null {
       const element = document.querySelector(selector);
       const rect = element?.getBoundingClientRect();
       const visible = !!rect && rect.width > 0 && rect.height > 0;
-      if (element && visible && !scrolled) {
+      // The redesigned pages reflow as panels open and close beside them, which can carry a target
+      // off screen after the tour first found it. There the tour brings it back, and it scrolls only
+      // the list or page the target is in.
+      const gone = follow && !!element && visible && outOfSight(element);
+      if (element && visible && (!scrolled || gone)) {
         scrolled = true;
         // A target too tall to fit, like a whole section of a list, is best shown from its start.
         // Centring it would scroll its heading away.
         const fromStart =
           roomy && rect.height > window.innerHeight * 0.6 && rect.top >= 0 && rect.top < window.innerHeight / 2;
-        const offscreen = rect.bottom > window.innerHeight || rect.top < 0;
-        if (offscreen && !fromStart) element.scrollIntoView({ block: 'center' });
+        const offscreen = gone || rect.bottom > window.innerHeight || rect.top < 0;
+        if (offscreen && !fromStart) {
+          if (follow) bringIntoView(element, 'center');
+          else element.scrollIntoView({ block: 'center' });
+        }
       }
       const box = visible ? { top: rect.top, left: rect.left, width: rect.width, height: rect.height } : null;
       setFound((current) =>
@@ -90,7 +98,7 @@ function useBox(selector: string | null, roomy = false): Box | null {
     };
     frame = window.requestAnimationFrame(measure);
     return () => window.cancelAnimationFrame(frame);
-  }, [selector, roomy]);
+  }, [selector, roomy, follow]);
 
   return found && found.selector === selector ? found.box : null;
 }
@@ -183,22 +191,32 @@ function Spotlight({ box, dim }: { box: Box; dim: boolean }) {
   );
 }
 
+/** Buttons in the redesigned versions are in title case, as their design system asks. */
+function cased(label: string, redesign: boolean): string {
+  if (!redesign) return label;
+  return label.replace(/\b([a-z])([a-z]*)/g, (word, first: string, rest: string) =>
+    ['a', 'an', 'and', 'the', 'to', 'of'].includes(word) ? word : first.toUpperCase() + rest,
+  );
+}
+
 function CoachPopover({
   coach,
   style,
   onSkip,
   missing,
+  redesign,
 }: {
   coach: Coach;
   style: CSSProperties;
   onSkip: () => void;
   missing: boolean;
+  redesign: boolean;
 }) {
   return (
     <div
       role="dialog"
       aria-label={coach.title}
-      className="fixed z-[10030] flex flex-col gap-2 rounded-xl bg-white p-4 shadow-[0px_12px_36px_rgba(0,0,0,0.28)]"
+      className={`fixed z-[10030] flex flex-col gap-2 rounded-xl bg-white p-4 shadow-[0px_12px_36px_rgba(0,0,0,0.28)] ${redesign ? 'afd' : ''}`}
       style={{ width: POPOVER_WIDTH, ...style }}
     >
       <div className="flex items-center gap-2">
@@ -237,7 +255,7 @@ function CoachPopover({
           onClick={onSkip}
           className="text-xs font-medium text-text-secondary hover:text-text-primary hover:underline"
         >
-          Skip tutorial
+          {cased('Skip tutorial', redesign)}
         </button>
         {coach.next && !missing && (
           <button type="button" onClick={coach.next} className={PRIMARY_BUTTON}>
@@ -249,9 +267,9 @@ function CoachPopover({
   );
 }
 
-function CenterCard({ label, children }: { label: string; children: ReactNode }) {
+function CenterCard({ label, redesign = false, children }: { label: string; redesign?: boolean; children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-[10020] flex items-center justify-center bg-black/45 p-6">
+    <div className={`fixed inset-0 z-[10020] flex items-center justify-center bg-black/45 p-6 ${redesign ? 'afd' : ''}`}>
       <div
         role="dialog"
         aria-modal="true"
@@ -264,9 +282,14 @@ function CenterCard({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-function setupCoach(state: AgentState): Coach | null {
+function setupCoach(state: AgentState, redesign: boolean): Coach | null {
   const step = Math.min(state.setupModal.step, 1);
-  const base = { label: `Setup · step ${step + 1} of 2`, anchor: tour('setup-modal'), placement: 'right', dim: false } as const;
+  const base = {
+    label: redesign ? `Setup, step ${step + 1} of 2` : `Setup · step ${step + 1} of 2`,
+    anchor: tour('setup-modal'),
+    placement: 'right',
+    dim: false,
+  } as const;
 
   if (step === 0) {
     return state.setup.emailConnected
@@ -292,7 +315,7 @@ function setupCoach(state: AgentState): Coach | null {
           title: 'Portals connected',
           body: 'One Availity sign-in reaches Aetna, BCBS, and Humana, so there are fewer portals than payers. The agent submits a request only after you approve it.',
           target: tour('setup-finish'),
-          action: 'Click Turn the agent on',
+          action: redesign ? 'Click Turn the agents on' : 'Click Turn the agent on',
         }
       : {
           ...base,
@@ -482,8 +505,117 @@ function agentsCoach(
   }
 }
 
+/**
+ * The redesigned versions tell the story in their own places. A request the agent is sure of is
+ * short wherever it opens: its headline, how sure the agent is, and one step. From the payer's
+ * reply onward the tour runs as it does on the Today page, since the text is sent from the request.
+ */
+function redesignCoach(
+  step: number,
+  home: TourHome,
+  state: AgentState,
+  actions: AgentActions,
+  base: { label: string; next: () => void; reopen: NonNullable<Coach['recover']> },
+): Coach | null {
+  const demo = state.cases[DEMO_RECORD];
+  if (!demo) return null;
+  const { label, next, reopen } = base;
+  const patient = demo.snapshot.patientName;
+  const first = firstName(patient);
+  const payer = demo.snapshot.payerName;
+  const portal = portalById(demo.portalId);
+  // In the table a request opens under its row, so the tour stands above it and leaves the request in view.
+  const beside: Placement = home === 'agents' ? 'top' : home === 'today' ? 'left' : 'right';
+
+  switch (step) {
+    case 2:
+      return {
+        label,
+        title:
+          home === 'today'
+            ? 'Start here: what needs you today'
+            : home === 'agents'
+              ? 'One table, and one group that waits on you'
+              : 'Two agents, and one list that waits on you',
+        body:
+          home === 'today'
+            ? 'The agents watch every authorization and bring you the ones that need you. What is at risk comes first, then what only needs your sign-off. Everything else is on track, further down.'
+            : home === 'agents'
+              ? 'Both agents’ requests are in one table, grouped by whose move they are. Needs Your Decision is the only group that waits on you, with what is at risk first.'
+              : 'One agent drafts each request and the other watches for the payer’s answer. Needs Your Decision is the only list that waits on you, with what is at risk first.',
+        target: tour('agent-card-needs-you'),
+        placement: home === 'today' ? 'right' : 'bottom',
+        dim: true,
+        next,
+        recover: reopen,
+      };
+    case 3:
+      return {
+        label,
+        title: 'Open a request the agent drafted',
+        body:
+          home === 'agents'
+            ? `${patient}’s ${payer} request is ready, and the agent found nothing wrong with it. It opens right here, under its row.`
+            : `${patient}’s ${payer} request is ready, and the agent found nothing wrong with it.`,
+        target: tour(`agent-row-${DEMO_RECORD}`),
+        placement: home === 'today' ? 'right' : 'bottom',
+        dim: true,
+        action: `Click ${first}’s row`,
+        recover: reopen,
+      };
+    case 4:
+      return {
+        label,
+        title: 'A routine request is short',
+        body: `It says what the request is, how sure the agent is, and the one step to take. The ${payer} criteria the agent matched and the packet it built are under Details. Nothing has been sent.`,
+        target: tour('agent-case'),
+        placement: beside,
+        dim: true,
+        next,
+        recover: reopen,
+      };
+    case 5: {
+      const blocked = !state.setup.portals.includes(portal.id);
+      return {
+        label,
+        title: 'You decide when it goes out',
+        body: `What Will Change shows what approving does to the tracker. Approving lets the agent sign in to ${portal.name}, fill in the form, and attach the packet.`,
+        target: tour('agent-approve'),
+        placement: home === 'agents' ? 'right' : beside,
+        dim: true,
+        action: 'Click Approve and Submit',
+        recover: blocked
+          ? {
+              label: `Connect ${portal.name} for me`,
+              run: () => actions.patchSetup({ portals: [...state.setup.portals, portal.id] }),
+            }
+          : reopen,
+      };
+    }
+    case 6:
+      return {
+        label,
+        title: 'The agent takes it from here',
+        body: `It submits in ${portal.name}, then checks the portal, your email, fax, and voicemail for the answer. A real payer takes days. This one takes a few seconds.`,
+        target: tour('agent-case'),
+        placement: beside,
+        dim: false,
+        waiting: demo.stage === 'awaiting_payer' ? `Waiting for ${payer} to reply…` : `Submitting to ${portal.name}…`,
+        recover: reopen,
+      };
+    case 9: {
+      const coach = todayCoach(step, state, actions, base);
+      return coach ? { ...coach, action: 'Click Send Text', placement: beside } : null;
+    }
+    default: {
+      const coach = todayCoach(step, state, actions, base);
+      return coach && step === 7 ? { ...coach, placement: beside } : coach;
+    }
+  }
+}
+
 /** On the Agent 3 dashboard the queue is a panel to read, and in the table it is a filter to click. */
-function tourCoach(state: AgentState, actions: AgentActions, home: TourHome): Coach | null {
+function tourCoach(state: AgentState, actions: AgentActions, home: TourHome, redesign: boolean): Coach | null {
   const { step } = state.tutorial;
   const demo = state.cases[DEMO_RECORD];
   if (!demo || step < FIRST_TOUR_STEP || step >= LAST_STEP) return null;
@@ -493,10 +625,17 @@ function tourCoach(state: AgentState, actions: AgentActions, home: TourHome): Co
   const first = firstName(patient);
   const payer = demo.snapshot.payerName;
   const portal = portalById(demo.portalId);
-  const label = `Tour · step ${step - FIRST_TOUR_STEP + 1} of ${home === 'today' ? TODAY_TOUR_LENGTH : TOUR_LENGTH}`;
+  const length = home === 'today' || redesign ? TODAY_TOUR_LENGTH : TOUR_LENGTH;
+  const label = redesign
+    ? `Tour, step ${step - FIRST_TOUR_STEP + 1} of ${length}`
+    : `Tour · step ${step - FIRST_TOUR_STEP + 1} of ${length}`;
   const next = () => actions.setTutorialStep(step + 1);
-  const reopen = { label: `Open ${first}'s request`, run: () => actions.focusRecord(DEMO_RECORD) };
+  const reopen = {
+    label: redesign ? `Open ${first}’s Request` : `Open ${first}'s request`,
+    run: () => actions.focusRecord(DEMO_RECORD),
+  };
 
+  if (redesign) return redesignCoach(step, home, state, actions, { label, next, reopen });
   if (home === 'today') {
     const coach = todayCoach(step, state, actions, { label, next, reopen });
     if (coach) return coach;
@@ -630,9 +769,9 @@ function tourCoach(state: AgentState, actions: AgentActions, home: TourHome): Co
   }
 }
 
-function CoachLayer({ coach, roomy, onSkip }: { coach: Coach; roomy: boolean; onSkip: () => void }) {
-  const targetBox = useBox(coach.target, roomy);
-  const anchorBox = useBox(coach.anchor ?? null, roomy);
+function CoachLayer({ coach, roomy, redesign, onSkip }: { coach: Coach; roomy: boolean; redesign: boolean; onSkip: () => void }) {
+  const targetBox = useBox(coach.target, roomy, redesign);
+  const anchorBox = useBox(coach.anchor ?? null, roomy, redesign);
   const missing = useHeld(!targetBox, 600);
   const placeBy = (coach.anchor ? anchorBox : null) ?? targetBox;
 
@@ -645,7 +784,7 @@ function CoachLayer({ coach, roomy, onSkip }: { coach: Coach; roomy: boolean; on
   return (
     <>
       {targetBox && <Spotlight box={targetBox} dim={coach.dim} />}
-      <CoachPopover coach={coach} style={style} onSkip={onSkip} missing={!targetBox} />
+      <CoachPopover coach={coach} style={style} onSkip={onSkip} missing={!targetBox} redesign={redesign} />
     </>
   );
 }
@@ -688,7 +827,9 @@ export default function AgentTutorial() {
       : hasAgentDashboard(version)
         ? 'dashboard'
         : 'table';
-  const today = home === 'today';
+  const redesign = isRedesign(version);
+  // Where the agents look ahead, the tour introduces them that way and the text is sent from the request itself.
+  const today = home === 'today' || redesign;
   const { active, step } = state.tutorial;
   const { setup, setupModal, comm, filter, openRecordId } = state;
   const demo = state.cases[DEMO_RECORD];
@@ -762,7 +903,7 @@ export default function AgentTutorial() {
   if (step === 0) {
     const ready = setup.complete;
     return createPortal(
-      <CenterCard label={today ? 'Meet your authorization agents' : 'Meet your authorization agent'}>
+      <CenterCard redesign={redesign} label={today ? 'Meet your authorization agents' : 'Meet your authorization agent'}>
         <div className="flex items-center gap-3">
           <AgentMark size={32} />
           <h2 className="text-lg font-medium text-text-primary">
@@ -798,14 +939,15 @@ export default function AgentTutorial() {
             }}
             className={`${PRIMARY_BUTTON} h-9 px-5`}
           >
-            {ready ? 'Start the tour' : 'Set it up'}
+            {cased(ready ? 'Start the tour' : 'Set it up', redesign)}
           </button>
           <button type="button" onClick={actions.endTutorial} className={`${SECONDARY_BUTTON} h-9 px-5`}>
-            Not now
+            {cased('Not now', redesign)}
           </button>
         </div>
         <p className="text-xs leading-4 text-text-secondary">
-          About two minutes. You can replay this from Help in the sidebar.
+          {/* One estimate everywhere in the redesigned versions: setup and the tour together. */}
+          {redesign ? 'About two minutes, with setup.' : 'About two minutes.'} You can replay this from Help in the sidebar.
         </p>
       </CenterCard>,
       document.body,
@@ -814,7 +956,7 @@ export default function AgentTutorial() {
 
   if (step >= LAST_STEP) {
     return createPortal(
-      <CenterCard label="You are set">
+      <CenterCard redesign={redesign} label="You are set">
         <div className="flex items-center gap-3">
           <AgentMark size={32} />
           <h2 className="text-lg font-medium text-text-primary">That is one request, start to finish</h2>
@@ -823,8 +965,8 @@ export default function AgentTutorial() {
           {today ? (
             <>
               When {demoPatient ? firstName(demoPatient) : 'the patient'} replies, the agent moves the request to Ready
-              To Schedule and tells you. The rest of today's list is waiting. These three are ones the agents raised by
-              looking ahead:
+              To Schedule and tells you. {home === 'today' ? "The rest of today's list is waiting." : 'The rest of what needs you is waiting.'}{' '}
+              These three are ones the agents raised by looking ahead:
             </>
           ) : (
             <>
@@ -864,11 +1006,12 @@ export default function AgentTutorial() {
     );
   }
 
-  const coach = step === 1 ? (setupModal.open ? setupCoach(state) : null) : tourCoach(state, actions, home);
+  const coach =
+    step === 1 ? (setupModal.open ? setupCoach(state, redesign) : null) : tourCoach(state, actions, home, redesign);
   if (!coach) return null;
 
   return createPortal(
-    <CoachLayer key={`${step}:${coach.target}`} coach={coach} roomy={today} onSkip={actions.endTutorial} />,
+    <CoachLayer key={`${step}:${coach.target}`} coach={coach} roomy={today} redesign={redesign} onSkip={actions.endTutorial} />,
     document.body,
   );
 }

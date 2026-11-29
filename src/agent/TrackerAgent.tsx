@@ -1,3 +1,4 @@
+import { isRedesign, usePrototypeVersion } from '../prototypeVersion';
 import type { AuthRecord } from '../types';
 import { criteriaWithRules, useAgent } from './agentStore';
 import { LEVEL_STEP, NEEDS_YOU_SUB, bucketFor, caseSummary, levelName, stageChip } from './scripts';
@@ -20,6 +21,8 @@ const TEXT_BUTTON = 'text-[13px] font-medium text-primary hover:underline';
  */
 export function AgentTrackerHeader({ records, cards = true }: { records: AuthRecord[]; cards?: boolean }) {
   const { on, level, levels, state, actions } = useAgent();
+  // The redesigned versions speak of the agents in the plural and give one estimate, here as on their own pages.
+  const redesign = isRedesign(usePrototypeVersion().version);
 
   if (!on) {
     return (
@@ -27,9 +30,13 @@ export function AgentTrackerHeader({ records, cards = true }: { records: AuthRec
         <div className="flex items-center gap-3 rounded-xl border border-primary/20 bg-[#f6f7ff] px-4 py-3">
           <AgentMark size={28} />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-text-primary">Set up the authorization agent</p>
+            <p className="text-sm font-medium text-text-primary">
+              {redesign ? 'Set up the authorization agents' : 'Set up the authorization agent'}
+            </p>
             <p className="text-[13px] leading-5 text-text-secondary">
-              Connect your clinic inbox and payer portals. It takes about a minute.
+              {redesign
+                ? 'Connect your clinic inbox and payer portals. Setup and a short tour take about two minutes.'
+                : 'Connect your clinic inbox and payer portals. It takes about a minute.'}
             </p>
           </div>
           <button type="button" onClick={actions.startTutorial} className={TEXT_BUTTON}>
@@ -61,7 +68,7 @@ export function AgentTrackerHeader({ records, cards = true }: { records: AuthRec
       <div className="flex items-center gap-2.5">
         <AgentMark size={22} />
         <p className="min-w-0 flex-1 truncate text-sm text-text-primary">
-          <span className="font-medium">Agent is on.</span>{' '}
+          <span className="font-medium">{redesign ? 'The agents are on.' : 'Agent is on.'}</span>{' '}
           <span className="text-text-secondary">
             Watching {portalCount} {portalCount === 1 ? 'portal' : 'portals'}, email, fax, and voicemail.
           </span>

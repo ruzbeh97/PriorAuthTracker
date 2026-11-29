@@ -1,9 +1,16 @@
 import { LoaderCircle, Mail, MessageSquare, Printer, Sparkles, Voicemail } from 'lucide-react';
+import { Emblem } from '../afd/ui';
+import { isRedesign, usePrototypeVersion } from '../prototypeVersion';
 import type { ChipTone } from './scripts';
 import type { Channel, Decision } from './types';
 
-/** The agent's mark, matching the assistant icon in the app header. */
+/**
+ * The agent's mark, matching the assistant icon in the app header. The redesigned versions use the
+ * design system's Assistant Emblem everywhere an agent is shown, so the mark is the emblem there.
+ */
 export function AgentMark({ size = 20 }: { size?: number }) {
+  const { version } = usePrototypeVersion();
+  if (isRedesign(version)) return <Emblem size={size} />;
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center rounded-md bg-linear-to-br from-[#405bf2] to-primary"

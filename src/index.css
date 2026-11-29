@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./afd/afd.css";
 @source "../node_modules/@visit-note/patient-chart/src/**/*.{ts,tsx}";
 @source "../vendor/multi-panel-visit-note/packages/patient-chart/src/**/*.{ts,tsx}";
 

@@ -49,15 +49,19 @@ export function AgentViewSwitch({
   view,
   onChange,
   home = AGENTS_HOME,
+  second,
 }: {
   view: 'agents' | 'table';
   onChange: (view: 'agents' | 'table') => void;
   /** The home view's tab. The agents dashboard unless an edition opens on something else. */
   home?: { label: string; Icon: LucideIcon };
+  /** A second home view, for an edition whose home has two, so the table offers the same views the home does. */
+  second?: { label: string; Icon: LucideIcon; onSelect: () => void };
 }) {
-  const views = [
-    { id: 'agents' as const, ...home },
-    { id: 'table' as const, label: 'All authorizations', Icon: Table2 },
+  const views: Array<{ id: 'agents' | 'second' | 'table'; label: string; Icon: LucideIcon }> = [
+    { id: 'agents', ...home },
+    ...(second ? [{ id: 'second' as const, label: second.label, Icon: second.Icon }] : []),
+    { id: 'table', label: 'All authorizations', Icon: Table2 },
   ];
   return (
     <div role="tablist" aria-label="Prior authorization view" className="inline-flex h-8 shrink-0 items-center rounded-full bg-[#eceef6] p-0.5">
@@ -67,7 +71,7 @@ export function AgentViewSwitch({
           type="button"
           role="tab"
           aria-selected={view === id}
-          onClick={() => onChange(id)}
+          onClick={() => (id === 'second' ? second?.onSelect() : onChange(id))}
           className={`inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors ${
             view === id ? 'bg-white text-primary shadow-sm' : 'text-text-secondary hover:text-text-primary'
           }`}

@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, Fragment } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronUp, Filter, SlidersHorizontal, Download, Plus, X, User, UserPlus, Circle, Pencil, Trash2, MessageSquare } from 'lucide-react';
+import { ChartLine, ChevronDown, ChevronUp, Filter, SlidersHorizontal, Download, Plus, X, User, UserPlus, Circle, Pencil, Trash2, MessageSquare } from 'lucide-react';
 import { mockAuthRecords } from '../data';
 import { groupRecords, formatAuthDate, formatStateSince, parseAuthDateSortValue, stateSinceFor } from '../utils';
 import type { GroupingKey, GroupOrderField, PatientGroup } from '../utils';
@@ -11,7 +11,15 @@ import { applyFilters, EMPTY_FILTERS, isFiltersEmpty } from './FilterPanel';
 import type { Filters } from './FilterPanel';
 import BulkActions from './BulkActions';
 import AuthDetailPanel from './AuthDetailPanel';
-import { hasAgentCasePage, hasAgentDashboard, hasAgentToday, hasAgentsHome, usePrototypeVersion } from '../prototypeVersion';
+import {
+  agentsLookAhead,
+  hasAgentCasePage,
+  hasAgentDashboard,
+  hasAgentToday,
+  hasAgentsHome,
+  isRedesign,
+  usePrototypeVersion,
+} from '../prototypeVersion';
 import { OPEN_CREATE_AUTH_EVENT } from './CreateAuthDrawer';
 import type { AuthRecord, AuthState, TimelineEntry } from '../types';
 import { migrateAuthState } from '../types';
@@ -35,6 +43,12 @@ import TodayPage from '../agent4/TodayPage';
 import { INITIAL_TODAY, TODAY_HOME, markDone, type TodayView } from '../agent4/view';
 import AgentsHome from '../agent5/AgentsHome';
 import { INITIAL_AGENTS_VIEW, type AgentsView } from '../agent5/view';
+import AfdBoard from '../afd/Board';
+import { CaseBrief, CaseStatus } from '../afd/CaseBrief';
+import AfdConsole from '../afd/Console';
+import AfdToday from '../afd/Today';
+import { INITIAL_AFD_VIEW, markDone as markAfdDone, type AfdView } from '../afd/view';
+import { inScope, workItems } from '../afd/work';
 import { initialPackage, type PackageState, type PackageUpdate, type PortalSubmission } from '../cart/packageState';
 import { AgentStatusCell, AgentTrackerHeader } from '../agent/TrackerAgent';
 import type { AgentCase, RecordUpdate } from '../agent/types';
@@ -660,11 +674,16 @@ export default function PriorAuthTracker2({
   const [tableCollapsed, setTableCollapsed] = useState(false);
   // Agent 3 opens on the agents dashboard. The table is the other half of the same page.
   const [dashboardView, setDashboardView] = useState<DashboardView>({ kind: 'home' });
+  // The redesigned versions have pages of their own, so the original pages below are for the original versions only.
+  const redesign = isRedesign(version);
+  const [afdView, setAfdView] = useState<AfdView>(INITIAL_AFD_VIEW);
+  // In the redesigned Agent 4 and Agent 5 a request is read and acted on where it is listed. In Agent 3 it has its own page.
+  const afdInPlace = redesign && !hasAgentDashboard(version);
   // Agent 4 opens on Today instead. What is open there outlives a trip to a request's page or the table.
-  const today = hasAgentToday(version);
+  const today = hasAgentToday(version) && !redesign;
   const [todayView, setTodayView] = useState<TodayView>(INITIAL_TODAY);
   // Agent 5 opens on the agents list, where a request is read and acted on in place.
-  const agentsHome = hasAgentsHome(version);
+  const agentsHome = hasAgentsHome(version) && !redesign;
   const [agentsView, setAgentsView] = useState<AgentsView>(INITIAL_AGENTS_VIEW);
   const [displayOpen, setDisplayOpen] = useState(false);
   const [orderBy, setOrderBy] = useState<OrderField>('startDate');
@@ -705,7 +724,7 @@ export default function PriorAuthTracker2({
   const agentLog = agent.state.recordLog;
   const agentCases = agent.state.cases;
   // Agent 4 has no queue cards above its table to filter with, so a filter left on in another version is ignored there.
-  const agentFilter = agentOn && !today ? agent.state.filter : null;
+  const agentFilter = agentOn && !today && !redesign ? agent.state.filter : null;
   const agentFocus = agent.state.focus;
 
   // Every record in the tracker needs authorization, so the agent takes each one on.
@@ -714,18 +733,20 @@ export default function PriorAuthTracker2({
   }, [agentOn, agentActions, records]);
 
   // Agent 4's agents read the schedule as well, so they know which visits an approval has to cover.
-  // The other versions' agents do not, and forget what they saw if the version changes mid-session.
+  // So do the agents of every redesigned version. The others do not, and forget what they saw if the
+  // version changes mid-session.
+  const lookAhead = agentsLookAhead(version);
   useEffect(() => {
     if (!agentOn) return;
     agentActions.observeVisits(
       Object.fromEntries(
         records.map((record) => {
-          const [next] = today ? bookedVisits(record) : [];
+          const [next] = lookAhead ? bookedVisits(record) : [];
           return [record.id, next ? onDay(next) : null];
         }),
       ),
     );
-  }, [agentOn, today, agentActions, records]);
+  }, [agentOn, lookAhead, agentActions, records]);
 
   // The agent writes to records the way a person would: fields, a note, and an activity entry.
   const appliedAgentUpdates = useRef(new Set<string>());
@@ -771,7 +792,20 @@ export default function PriorAuthTracker2({
     setSeenAgentFocus(agentFocus);
     if (agentFocus) {
       const { recordId } = agentFocus;
-      if (today && agentCases[recordId]) {
+      if (afdInPlace && agentCases[recordId]) {
+        // A request opens where it is listed, with what it needs spelled out. If the list is narrowed
+        // to someone else's work, it widens to show this one.
+        if (selectedRecordId !== recordId) {
+          setSelectedRecordId(null);
+          setDashboardView({ kind: 'home' });
+        }
+        const focused = records.find((record) => record.id === recordId);
+        setAfdView((before) => ({
+          ...before,
+          open: recordId,
+          scope: focused && inScope(focused, before.scope) ? before.scope : 'all',
+        }));
+      } else if (today && agentCases[recordId]) {
         // In Agent 4 a request opens in Today, where what it needs is spelled out. A request whose
         // own page is already on screen stays where it is.
         if (selectedRecordId !== recordId) {
@@ -799,8 +833,16 @@ export default function PriorAuthTracker2({
   // or open in place on the agents list.
   const todayOnScreen = today && dashboardView.kind !== 'table';
   const agentsOnScreen = agentsHome && dashboardView.kind !== 'table';
+  const afdOnScreen = redesign && dashboardView.kind !== 'table';
   const openRecordId =
-    selectedRecordId ?? (todayOnScreen ? todayView.selected : agentsOnScreen ? agentsView.openRow : null);
+    selectedRecordId ??
+    (todayOnScreen
+      ? todayView.selected
+      : agentsOnScreen
+        ? agentsView.openRow
+        : afdOnScreen && afdInPlace
+          ? afdView.open
+          : null);
   useEffect(() => {
     agentActions.setOpenRecord(openRecordId);
     return () => agentActions.setOpenRecord(null);
@@ -1216,6 +1258,16 @@ export default function PriorAuthTracker2({
     return item.section === 'track' ? null : <Standing item={item} />;
   };
 
+  // The redesigned versions tell a request the same way on its own page as where it is listed.
+  const renderAfdBrief = (_agentCase: AgentCase, record: AuthRecord, handlers: DecisionHandlers) => {
+    const [item] = workItems([record], agent.state, agent.level);
+    return item ? <CaseBrief item={item} handlers={handlers} onActed={() => setAfdView((before) => markAfdDone(before, item))} /> : null;
+  };
+  const renderAfdStatus = (_agentCase: AgentCase, record: AuthRecord) => {
+    const [item] = workItems([record], agent.state, agent.level);
+    return item ? <CaseStatus item={item} /> : null;
+  };
+
   if (hasAgentCasePage(version) && selectedRecord) {
     return (
       <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
@@ -1228,10 +1280,61 @@ export default function PriorAuthTracker2({
           onAddNote={handleAddNote}
           onDeleteNote={handleDeleteNote}
           onBack={() => { setSelectedRecordId(null); setTableCollapsed(false); }}
-          backLabel={todayOnScreen ? 'Back to Today' : agentsOnScreen ? 'Back to agents' : undefined}
-          renderDecision={today ? renderBrief : undefined}
-          renderStatus={today ? renderStanding : undefined}
+          backLabel={
+            afdOnScreen
+              ? hasAgentToday(version)
+                ? 'Back to Today'
+                : 'Back to Agents'
+              : todayOnScreen
+                ? 'Back to Today'
+                : agentsOnScreen
+                  ? 'Back to agents'
+                  : undefined
+          }
+          renderDecision={redesign ? renderAfdBrief : today ? renderBrief : undefined}
+          renderStatus={redesign ? renderAfdStatus : today ? renderStanding : undefined}
+          redesign={redesign}
         />
+      </main>
+    );
+  }
+
+  if (afdOnScreen) {
+    const page = {
+      records: dashboardRecords,
+      view: afdView,
+      onViewChange: setAfdView,
+      onOpenTable: () => setDashboardView({ kind: 'table' }),
+      onOpenRecord: setSelectedRecordId,
+    };
+    return (
+      <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
+        {hasAgentToday(version) ? (
+          <AfdToday {...page} />
+        ) : hasAgentsHome(version) ? (
+          <AfdConsole
+            {...page}
+            renderAssignee={(record) => (
+              <AssigneeCell
+                record={record}
+                isOpen={assigneeDropdownId === record.id}
+                onToggle={() => setAssigneeDropdownId((prev) => (prev === record.id ? null : record.id))}
+                onAssign={(names) => handleAssignRecord(record.id, names)}
+                onClose={() => setAssigneeDropdownId(null)}
+              />
+            )}
+          />
+        ) : (
+          <AfdBoard {...page} />
+        )}
+        {assignmentPrompt && (
+          <AssignmentMessageModal
+            assigneeNames={assignmentPrompt.addedNames}
+            patientName={assignmentPrompt.record.patient.name}
+            onSubmit={handleAssignmentMessage}
+            onClose={() => setAssignmentPrompt(null)}
+          />
+        )}
       </main>
     );
   }
@@ -1344,16 +1447,35 @@ export default function PriorAuthTracker2({
 
       {!isDetailOpen && (
       <>
-      {(hasAgentDashboard(version) || today || agentsHome) && (
+      {(hasAgentDashboard(version) || today || agentsHome || redesign) && (
         <div className="flex items-center px-4 pt-3">
           <AgentViewSwitch
             view="table"
-            home={today ? TODAY_HOME : undefined}
-            onChange={(next) => next === 'agents' && setDashboardView({ kind: 'home' })}
+            home={hasAgentToday(version) ? TODAY_HOME : undefined}
+            // The redesigned Agent 3 has a Measures view beside its Agents view, so the table offers both.
+            second={
+              redesign && hasAgentDashboard(version)
+                ? {
+                    label: 'Measures',
+                    Icon: ChartLine,
+                    onSelect: () => {
+                      setAfdView((before) => ({ ...before, boardTab: 'measures' }));
+                      setDashboardView({ kind: 'home' });
+                    },
+                  }
+                : undefined
+            }
+            onChange={(next) => {
+              if (next !== 'agents') return;
+              // "Agents" means the Agents view, not whichever view of the home was last open.
+              if (redesign) setAfdView((before) => ({ ...before, boardTab: 'agents' }));
+              setDashboardView({ kind: 'home' });
+            }}
           />
         </div>
       )}
-      {agent.enabled && <AgentTrackerHeader records={baseFilteredRecords} cards={!today} />}
+      {/* The redesigned versions keep their decisions on the home page, as Agent 4 does, so the table has no queue cards. */}
+      {agent.enabled && <AgentTrackerHeader records={baseFilteredRecords} cards={!today && !redesign} />}
 
       {/* Scorecards */}
       {!agentOn && (
@@ -1819,7 +1941,7 @@ export default function PriorAuthTracker2({
 
                       {agentOn && (
                       <td className="px-4 py-2 w-[250px]">
-                        {today ? <TodayStatusCell record={record} /> : <AgentStatusCell recordId={record.id} />}
+                        {today || redesign ? <TodayStatusCell record={record} /> : <AgentStatusCell recordId={record.id} />}
                       </td>
                       )}
 

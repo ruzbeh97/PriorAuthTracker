@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
-import { hasAgentsHome, usePrototypeVersion } from '../prototypeVersion';
+import { hasAgentsHome, isRedesign, usePrototypeVersion } from '../prototypeVersion';
 import { useAgent } from './agentStore';
 import { AgentMark } from './ui';
 
@@ -18,7 +18,7 @@ export default function AgentToasts() {
     <div
       aria-live="polite"
       // Agent 4 and Agent 5 keep a request's actions along the right, so notices sit at the top, clear of them.
-      className={`fixed z-[9990] flex w-[340px] flex-col gap-2 ${inPlace ? 'top-2' : 'bottom-4'}`}
+      className={`fixed z-[9990] flex w-[340px] flex-col gap-2 ${inPlace ? 'top-2' : 'bottom-4'} ${isRedesign(version) ? 'afd' : ''}`}
       // Sits left of the inbox panel when it is open.
       style={{ right: state.comm.open ? 404 : 16 }}
     >

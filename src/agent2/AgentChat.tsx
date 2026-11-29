@@ -260,16 +260,36 @@ function Composer({ agentCase }: { agentCase: AgentCase }) {
 }
 
 /** The Agent tab as a conversation: what the agent did, what you said, and the decision in front of you now. */
-export default function AgentChat({ agentCase, decision }: { agentCase: AgentCase; decision: ReactNode }) {
+export default function AgentChat({
+  agentCase,
+  decision,
+  startAtDecision = false,
+}: {
+  agentCase: AgentCase;
+  decision: ReactNode;
+  /**
+   * Opens the conversation at the top of the decision instead of at its end. A decision that is
+   * longer than the column would otherwise open on its last lines, with its options out of sight.
+   */
+  startAtDecision?: boolean;
+}) {
   const scroller = useRef<HTMLDivElement>(null);
+  const decisionTop = useRef<HTMLDivElement>(null);
   const turns = turnsFor(agentCase.events);
   const uploads = agentCase.uploads ?? [];
   const count = agentCase.events.length;
 
   useEffect(() => {
     const node = scroller.current;
-    if (node) node.scrollTop = node.scrollHeight;
-  }, [count, agentCase.stage]);
+    if (!node) return;
+    if (startAtDecision && decisionTop.current) {
+      node.scrollTop = decisionTop.current.offsetTop - node.offsetTop - 12;
+      return;
+    }
+    node.scrollTop = node.scrollHeight;
+  }, [count, agentCase.stage, startAtDecision]);
+
+  const decisionBlock = <div ref={decisionTop}>{decision}</div>;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -277,13 +297,13 @@ export default function AgentChat({ agentCase, decision }: { agentCase: AgentCas
         {turns.map((turn, index) =>
           turn.from === 'agent' ? (
             <AgentTurn key={turn.events[0].id} events={turn.events}>
-              {index === turns.length - 1 && decision}
+              {index === turns.length - 1 && decisionBlock}
             </AgentTurn>
           ) : (
             <UserTurn key={turn.event.id} event={turn.event} uploads={uploads} />
           ),
         )}
-        {turns.at(-1)?.from !== 'agent' && <AgentTurn events={[]}>{decision}</AgentTurn>}
+        {turns.at(-1)?.from !== 'agent' && <AgentTurn events={[]}>{decisionBlock}</AgentTurn>}
       </div>
       <Composer agentCase={agentCase} />
     </div>

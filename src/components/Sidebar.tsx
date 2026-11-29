@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { PROTOTYPE_VERSIONS, usePrototypeVersion } from '../prototypeVersion';
+import { UNGROUPED_VERSIONS, VERSION_GROUPS, usePrototypeVersion, type PrototypeVersion } from '../prototypeVersion';
 import { useAgent } from '../agent/agentStore';
 import {
   BarChart3,
@@ -7,6 +7,7 @@ import {
   ChartSpline,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Circle,
   CircleCheck,
@@ -133,9 +134,48 @@ function AirLogo() {
   );
 }
 
+function VersionOption({
+  label,
+  selected,
+  nested = false,
+  onSelect,
+}: {
+  label: string;
+  selected: boolean;
+  /** Sits under a group's heading, set in from the versions above it. */
+  nested?: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={`flex h-7 items-center gap-2 rounded-lg pr-2 text-left text-[13px] transition-colors ${nested ? 'pl-7' : 'pl-2'} ${
+        selected ? 'bg-primary/10 font-medium text-primary' : 'text-shell-fg hover:bg-black/5'
+      }`}
+    >
+      <span className="min-w-0 truncate">{label}</span>
+      {selected && <Check className="ml-auto h-4 w-4 shrink-0" strokeWidth={1.75} />}
+    </button>
+  );
+}
+
 function PrototypeVersionPicker() {
   const { version, setVersion } = usePrototypeVersion();
   const [open, setOpen] = useState(false);
+  // A group opens with the picker when the version in use is inside it, and stays as it was left otherwise.
+  const [openGroups, setOpenGroups] = useState<string[]>(() =>
+    VERSION_GROUPS.filter((group) => group.versions.some((entry) => entry.id === version)).map((group) => group.name),
+  );
+  const pick = (next: PrototypeVersion) => {
+    setVersion(next);
+    setOpen(false);
+  };
+  // A version inside a group is named by the group's short name and its own name: "AFD Agent 3".
+  const group = VERSION_GROUPS.find((entry) => entry.versions.some((item) => item.id === version));
+  const label = group?.versions.find((item) => item.id === version)?.label ?? version;
 
   useEffect(() => {
     if (!open) return;
@@ -156,8 +196,10 @@ function PrototypeVersionPicker() {
           onClick={() => setOpen(true)}
           className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-lg border border-black/15 bg-white px-2 text-[12px] text-shell-fg transition-colors hover:bg-black/5"
         >
-          <span className="text-shell-fg-subtle">Version</span>
-          <span className="truncate font-medium">{version}</span>
+          <span className="text-shell-fg-subtle" title={group?.name}>
+            {group ? group.short : 'Version'}
+          </span>
+          <span className="truncate font-medium">{label}</span>
           <ChevronUp className="ml-auto h-3.5 w-3.5 shrink-0 text-shell-fg-subtle" strokeWidth={1.75} />
         </button>
         {/* Every page load clears the prototype's stored work (see resetOnLoad.ts), so a reload is a restart. */}
@@ -179,33 +221,54 @@ function PrototypeVersionPicker() {
             aria-modal="true"
             aria-label="Prototype version"
             onClick={(event) => event.stopPropagation()}
-            className="absolute bottom-[60px] left-2 w-[184px] rounded-xl border border-black/10 bg-white p-1.5 shadow-lg"
+            className="absolute bottom-[60px] left-2 flex max-h-[calc(100vh-76px)] w-[224px] flex-col overflow-y-auto overscroll-contain rounded-xl border border-black/10 bg-white p-1.5 shadow-lg"
           >
             <div className="px-2 pb-1 pt-1 text-[11px] font-medium text-shell-fg-subtle">
               Prototype version
             </div>
             <div role="radiogroup" aria-label="Prototype version" className="flex flex-col gap-0.5">
-              {PROTOTYPE_VERSIONS.map((entry) => {
-                const selected = entry === version;
+              {UNGROUPED_VERSIONS.map((entry) => (
+                <VersionOption key={entry} label={entry} selected={entry === version} onSelect={() => pick(entry)} />
+              ))}
+              {VERSION_GROUPS.map((group) => {
+                const expanded = openGroups.includes(group.name);
+                const holdsCurrent = group.versions.some((entry) => entry.id === version);
                 return (
-                  <button
-                    key={entry}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => {
-                      setVersion(entry);
-                      setOpen(false);
-                    }}
-                    className={`flex h-7 items-center gap-2 rounded-lg px-2 text-left text-[13px] transition-colors ${
-                      selected
-                        ? 'bg-primary/10 font-medium text-primary'
-                        : 'text-shell-fg hover:bg-black/5'
-                    }`}
+                  <div
+                    key={group.name}
+                    role="group"
+                    aria-label={group.name}
+                    className="mt-1 flex flex-col gap-0.5 border-t border-black/10 pt-1"
                   >
-                    <span>{entry}</span>
-                    {selected && <Check className="ml-auto h-4 w-4" strokeWidth={1.75} />}
-                  </button>
+                    <button
+                      type="button"
+                      aria-expanded={expanded}
+                      onClick={() =>
+                        setOpenGroups((before) =>
+                          expanded ? before.filter((name) => name !== group.name) : [...before, group.name],
+                        )
+                      }
+                      className={`flex h-7 items-center gap-1 rounded-lg px-1.5 text-left text-[13px] transition-colors hover:bg-black/5 ${
+                        holdsCurrent && !expanded ? 'font-medium text-primary' : 'text-shell-fg'
+                      }`}
+                    >
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 shrink-0 text-shell-fg-subtle transition-transform ${expanded ? 'rotate-90' : ''}`}
+                        strokeWidth={1.75}
+                      />
+                      <span className="min-w-0 truncate">{group.name}</span>
+                    </button>
+                    {expanded &&
+                      group.versions.map((entry) => (
+                        <VersionOption
+                          key={entry.id}
+                          nested
+                          label={entry.label}
+                          selected={entry.id === version}
+                          onSelect={() => pick(entry.id)}
+                        />
+                      ))}
+                  </div>
                 );
               })}
             </div>

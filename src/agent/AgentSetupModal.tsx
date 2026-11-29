@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, ChevronRight, FileStack, Globe, MailCheck, MessageSquareText, X } from 'lucide-react';
+import { isRedesign, usePrototypeVersion } from '../prototypeVersion';
 import { useAgent } from './agentStore';
 import AgentCharacter from './AgentCharacter';
 import { AGENTS_STEP, AGENT_LEVELS, CLINIC, LEVEL_STEP, PACKET_DOCUMENTS, PORTALS, WATCH_CHANNELS, type Portal } from './scripts';
@@ -272,19 +273,30 @@ function PayerRuleGroup({
   );
 }
 
+/** Names the tracker's records use for one payer. The redesigned versions list such a payer once. */
+const PAYER_ALIASES: Record<string, string[]> = { UnitedHealthcare: ['UnitedHealthcare', 'UHC'] };
+
 function PayerRulesStep() {
   const { state, actions } = useAgent();
+  const { version } = usePrototypeVersion();
   const { payerRules } = state.setup;
-  const known = PORTALS.flatMap((portal) => portal.payers);
+  const merged = isRedesign(version);
+  const aliasesOf = (payer: string) => (merged ? PAYER_ALIASES[payer] ?? [payer] : [payer]);
+  const aliased = merged ? Object.values(PAYER_ALIASES).flatMap((names) => names.slice(1)) : [];
+  const known = PORTALS.flatMap((portal) => portal.payers).filter((payer) => !aliased.includes(payer));
   const extra = Object.keys(payerRules)
-    .filter((payer) => !known.includes(payer))
+    .filter((payer) => !known.includes(payer) && !aliased.includes(payer))
     .sort((a, b) => a.localeCompare(b));
   const payers = [...known, ...extra];
+  const rulesFor = (payer: string) => [...new Set(aliasesOf(payer).flatMap((name) => payerRules[name] ?? []))];
 
   const save = (payer: string, next: string[]) => {
     const updated = { ...payerRules };
-    if (next.length > 0) updated[payer] = next;
-    else delete updated[payer];
+    // A rule applies under every name the payer goes by, so a request finds it whichever name its record uses.
+    for (const name of aliasesOf(payer)) {
+      if (next.length > 0) updated[name] = next;
+      else delete updated[name];
+    }
     actions.patchSetup({ payerRules: updated });
   };
 
@@ -299,12 +311,7 @@ function PayerRulesStep() {
       </div>
       <div className="flex flex-col gap-3">
         {payers.map((payer) => (
-          <PayerRuleGroup
-            key={payer}
-            payer={payer}
-            rules={payerRules[payer] ?? []}
-            onChange={(next) => save(payer, next)}
-          />
+          <PayerRuleGroup key={payer} payer={payer} rules={rulesFor(payer)} onChange={(next) => save(payer, next)} />
         ))}
       </div>
     </div>
@@ -543,21 +550,26 @@ function AgentsStep() {
     actions.patchSetup({ agents: { ...state.setup.agents, drafting: { ...drafting, ...patch } } });
   const [index, setIndex] = useState(state.setupModal.agent === 'response' ? 1 : 0);
   const names = ['Drafting agent', 'Payer response agent'];
+  // The redesigned versions show the agents by the design system's emblem only, so there are no characters to show or hide.
+  const characters = !isRedesign(usePrototypeVersion().version);
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-4">
-        <AgentCharacter
-          key={index}
-          variant={index === 0 ? 'water' : 'flame'}
-          className="h-[136px] w-[105px] shrink-0"
-        />
+        {characters && (
+          <AgentCharacter
+            key={index}
+            variant={index === 0 ? 'water' : 'flame'}
+            className="h-[136px] w-[105px] shrink-0"
+          />
+        )}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h3 className="text-base font-medium text-text-primary">The two agents on Level 2</h3>
           <p className="text-[13px] leading-5 text-text-secondary">
             One agent drafts each request for your approval. The other takes over once it's submitted and watches for
             the payer's answer. Changes apply to the next step of every request.
           </p>
+          {characters && (
           <label className="mt-1.5 inline-flex cursor-pointer items-center gap-2 self-start text-[13px] text-text-primary">
             <button
               type="button"
@@ -576,6 +588,7 @@ function AgentsStep() {
             </button>
             Show the characters on the tracker cards
           </label>
+          )}
         </div>
       </div>
 
@@ -588,7 +601,7 @@ function AgentsStep() {
         />
         <div className="flex min-w-0 flex-1 flex-col items-center gap-1.5">
           <p className="text-[13px] text-text-primary">
-            <span className="text-text-secondary">Agent {index + 1} of 2 · </span>
+            <span className="text-text-secondary">Agent {index + 1} of 2{characters ? ' · ' : ': '}</span>
             <span className="font-medium">{names[index]}</span>
           </p>
           <div role="tablist" aria-label="Agents" className="flex items-center gap-1.5">
@@ -744,6 +757,10 @@ function PortalsStep() {
 /** First-run setup, and the same screens as Agent settings afterwards. */
 export default function AgentSetupModal() {
   const { state, actions, levels } = useAgent();
+  const { version } = usePrototypeVersion();
+  // The redesigned versions speak of the agents in the plural everywhere, as their pages do.
+  const redesign = isRedesign(version);
+  const setUpTitle = redesign ? 'Set up the authorization agents' : 'Set up the authorization agent';
   const { open } = state.setupModal;
   const { setup } = state;
   const settings = setup.complete;
@@ -773,19 +790,17 @@ export default function AgentSetupModal() {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[10010] flex items-center justify-center bg-black/40 p-6">
+    <div className={`fixed inset-0 z-[10010] flex items-center justify-center bg-black/40 p-6 ${redesign ? 'afd' : ''}`}>
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={settings ? 'Agent settings' : 'Set up the authorization agent'}
+        aria-label={settings ? 'Agent settings' : setUpTitle}
         data-tour="setup-modal"
         className="flex max-h-full w-[580px] flex-col overflow-hidden rounded-2xl bg-white shadow-[0px_16px_48px_rgba(0,0,0,0.24)]"
       >
         <header className="flex shrink-0 items-center gap-2.5 px-5 pb-3 pt-4">
           <AgentMark size={24} />
-          <h2 className="flex-1 text-base font-medium text-text-primary">
-            {settings ? 'Agent settings' : 'Set up the authorization agent'}
-          </h2>
+          <h2 className="flex-1 text-base font-medium text-text-primary">{settings ? 'Agent settings' : setUpTitle}</h2>
           <button
             type="button"
             onClick={actions.closeSetup}
@@ -839,7 +854,7 @@ export default function AgentSetupModal() {
               }}
               className="text-[13px] font-medium text-[#b3261e] hover:underline"
             >
-              Turn the agent off
+              {redesign ? 'Turn the agents off' : 'Turn the agent off'}
             </button>
           )}
           {!settings && !canContinue && <p className="text-xs text-text-secondary">{blocker}</p>}
@@ -851,7 +866,7 @@ export default function AgentSetupModal() {
           )}
           {last ? (
             <button type="button" data-tour="setup-finish" onClick={finish} className={PRIMARY_BUTTON}>
-              {settings ? 'Done' : 'Turn the agent on'}
+              {settings ? 'Done' : redesign ? 'Turn the agents on' : 'Turn the agent on'}
             </button>
           ) : (
             <button

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
-import { hasAgentCasePage, hasAgentToday, hasAgentsHome, isAgentEdition, usePrototypeVersion } from '../prototypeVersion';
+import { agentsLookAhead, hasAgentCasePage, hasAgentsHome, isAgentEdition, usePrototypeVersion } from '../prototypeVersion';
 import type { TaskRow } from '../tasks';
 import {
   AGENT_TASK_EVENT,
@@ -35,8 +35,8 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(agentReducer, undefined, initialAgentState);
   const on = enabled && state.setup.complete;
   const levels = hasAgentCasePage(version);
-  // Agent 4's agents look ahead and finish steps that need no judgment.
-  const proactive = hasAgentToday(version);
+  // Agent 4's agents look ahead and finish steps that need no judgment. So do the redesigned versions' agents.
+  const proactive = agentsLookAhead(version);
   // Agent 4 and Agent 5 show a request in a list, with no browser beside it to watch a submission in.
   const listed = proactive || hasAgentsHome(version);
   // The tutorial teaches review and approval, so it always runs at level 2.

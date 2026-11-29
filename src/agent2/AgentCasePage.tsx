@@ -337,6 +337,11 @@ interface AgentCasePageProps {
   renderDecision?: (agentCase: AgentCase, record: AuthRecord, handlers: DecisionHandlers) => ReactNode;
   /** Replaces the stage chip in the header. Returning nothing keeps the stage chip. */
   renderStatus?: (agentCase: AgentCase, record: AuthRecord) => ReactNode;
+  /**
+   * The Design System 3.0 versions: the page takes their type and tokens, gives the agent's column
+   * more room, and opens an appeal letter in the viewer when it is the thing being approved.
+   */
+  redesign?: boolean;
 }
 
 export default function AgentCasePage({
@@ -350,6 +355,7 @@ export default function AgentCasePage({
   backLabel = 'Back to authorizations',
   renderDecision,
   renderStatus,
+  redesign = false,
 }: AgentCasePageProps) {
   const { on, state, actions } = useAgent();
   const agentCase = on ? state.cases[record.id] : undefined;
@@ -362,9 +368,13 @@ export default function AgentCasePage({
 
   const [tab, setTab] = useState<Tab>('agent');
   const [sideWidth, setSideWidth] = useState<number | null>(null);
-  const width = sideWidth ?? (tab === 'authorization' ? 440 : 400);
+  // The redesign gives the agent's column room for a request's options without scrolling to reach them.
+  const width = sideWidth ?? (tab === 'authorization' ? 440 : redesign ? 520 : 400);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = ordered.find((doc) => doc.id === selectedId) ?? ordered[0];
+  // An appeal waiting for approval is read in the letter the agent wrote, so that is what the viewer opens on.
+  const reviewingAppeal = redesign && agentCase?.stage === 'draft_ready' && agentCase.round === 'appeal';
+  const appealLetter = reviewingAppeal ? packet.find((doc) => doc.drafted && /appeal letter/i.test(doc.title)) : undefined;
+  const selected = ordered.find((doc) => doc.id === selectedId) ?? appealLetter ?? ordered[0];
   const selectedIndex = selected ? ordered.indexOf(selected) : -1;
   const inPacket = selected ? packet.includes(selected) : false;
   const canAsk = agentCase?.stage === 'draft_ready';
@@ -384,6 +394,16 @@ export default function AgentCasePage({
     if (runId) {
       setView('browser');
       setReplay(null);
+    }
+  }
+
+  // When an appeal comes back drafted, the viewer turns to its letter, whatever was open before.
+  const [seenAppeal, setSeenAppeal] = useState(reviewingAppeal);
+  if (reviewingAppeal !== seenAppeal) {
+    setSeenAppeal(reviewingAppeal);
+    if (reviewingAppeal) {
+      setSelectedId(null);
+      setView('documents');
     }
   }
 
@@ -412,7 +432,7 @@ export default function AgentCasePage({
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-outline bg-white">
+    <div className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-outline bg-white ${redesign ? 'afd' : ''}`}>
       <header className="flex shrink-0 items-center gap-3 border-b border-outline px-4 py-2.5">
         <button
           type="button"
@@ -424,10 +444,22 @@ export default function AgentCasePage({
           <ArrowLeft className="h-4 w-4" />
         </button>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-medium text-text-primary">{record.patient.name}</p>
-          <p className="truncate text-xs text-text-secondary">
-            {record.payer.name} · {service} · {record.state}
-          </p>
+          {redesign ? (
+            <>
+              <h1 className="ds-h4 truncate text-fg-primary">{record.patient.name}</h1>
+              {/* The State is shown once, as the request's status at the end of this bar. */}
+              <p className="ds-support truncate text-fg-tertiary">
+                {service}, {record.payer.name === 'UHC' ? 'UnitedHealthcare' : record.payer.name}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="truncate text-base font-medium text-text-primary">{record.patient.name}</p>
+              <p className="truncate text-xs text-text-secondary">
+                {record.payer.name} · {service} · {record.state}
+              </p>
+            </>
+          )}
         </div>
         {agentCase && (renderStatus?.(agentCase, record) ?? <AgentChip {...stageChip(agentCase)} />)}
       </header>
@@ -467,6 +499,7 @@ export default function AgentCasePage({
           ) : tab === 'agent' && agentCase ? (
             <AgentChat
               agentCase={agentCase}
+              startAtDecision={redesign}
               decision={
                 renderDecision ? (
                   renderDecision(agentCase, record, {

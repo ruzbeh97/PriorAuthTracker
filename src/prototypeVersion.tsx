@@ -7,6 +7,8 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 // "Agent 5" is Agent 3 with the agents list as the main page: each agent opens into a table of its
 // requests grouped by whose move it is, and a request opens in place with the steps to take.
 // "Shopping Cart" is a duplicate of P1.
+// The "AFD" versions redo Agent 3, 4, and 5 in Design System 3.0, each with the fixes its design
+// critique asked for. They keep their original's structure and sit in their own group in the picker.
 export const PROTOTYPE_VERSIONS = [
   'P00',
   'P0',
@@ -17,9 +19,39 @@ export const PROTOTYPE_VERSIONS = [
   'Agent 3',
   'Agent 4',
   'Agent 5',
+  'AFD Agent 3',
+  'AFD Agent 4',
+  'AFD Agent 5',
 ] as const;
 
 export type PrototypeVersion = (typeof PROTOTYPE_VERSIONS)[number];
+
+export type RedesignVersion = 'AFD Agent 3' | 'AFD Agent 4' | 'AFD Agent 5';
+
+/**
+ * Versions the picker lists under a heading of their own, with the name each goes by inside it.
+ * `short` stands in for the group's name where there is only room for a few letters.
+ */
+export const VERSION_GROUPS: Array<{
+  name: string;
+  short: string;
+  versions: Array<{ id: PrototypeVersion; label: string }>;
+}> = [
+  {
+    name: 'Anthropic-Frontend-Design',
+    short: 'AFD',
+    versions: [
+      { id: 'AFD Agent 3', label: 'Agent 3.1' },
+      { id: 'AFD Agent 4', label: 'Agent 4.1' },
+      { id: 'AFD Agent 5', label: 'Agent 5.1' },
+    ],
+  },
+];
+
+const GROUPED = new Set<PrototypeVersion>(VERSION_GROUPS.flatMap((group) => group.versions.map((entry) => entry.id)));
+
+/** Versions the picker lists on their own, above the groups. */
+export const UNGROUPED_VERSIONS: PrototypeVersion[] = PROTOTYPE_VERSIONS.filter((version) => !GROUPED.has(version));
 
 // The patient-chart package reads this key and event, and only knows P00 / P0 / P1.
 // It always receives a version it understands. The Agent versions and Shopping Cart are published to it as P1.
@@ -28,27 +60,33 @@ const EDITION_EVENT = 'prior-auth:prototype-version';
 // The version the user actually picked, so Agent survives a reload.
 const SELECTED_KEY = 'prior-auth:prototype-version-selected';
 
+/** True for the versions redone in Design System 3.0. */
+export function isRedesign(version: PrototypeVersion): version is RedesignVersion {
+  return version === 'AFD Agent 3' || version === 'AFD Agent 4' || version === 'AFD Agent 5';
+}
+
 /** True for the agent prototypes. */
-export function isAgentEdition(
-  version: PrototypeVersion,
-): version is 'Agent' | 'Agent 2' | 'Agent 3' | 'Agent 4' | 'Agent 5' {
+export function isAgentEdition(version: PrototypeVersion): boolean {
   return (
     version === 'Agent' ||
     version === 'Agent 2' ||
     version === 'Agent 3' ||
     version === 'Agent 4' ||
-    version === 'Agent 5'
+    version === 'Agent 5' ||
+    isRedesign(version)
   );
 }
 
 /** Agent 2 and later open a request on its own page, show the agent's browser, and offer agent levels. */
 export function hasAgentCasePage(version: PrototypeVersion): boolean {
-  return version === 'Agent 2' || version === 'Agent 3' || version === 'Agent 4' || version === 'Agent 5';
+  return (
+    version === 'Agent 2' || version === 'Agent 3' || version === 'Agent 4' || version === 'Agent 5' || isRedesign(version)
+  );
 }
 
 /** Agent 3 opens on the agents dashboard, with the authorization table one click away. */
 export function hasAgentDashboard(version: PrototypeVersion): boolean {
-  return version === 'Agent 3';
+  return version === 'Agent 3' || version === 'AFD Agent 3';
 }
 
 /**
@@ -56,7 +94,7 @@ export function hasAgentDashboard(version: PrototypeVersion): boolean {
  * at risk, check coverage before asking for a review, and finish steps that need no judgment.
  */
 export function hasAgentToday(version: PrototypeVersion): boolean {
-  return version === 'Agent 4';
+  return version === 'Agent 4' || version === 'AFD Agent 4';
 }
 
 /**
@@ -64,7 +102,15 @@ export function hasAgentToday(version: PrototypeVersion): boolean {
  * and acted on in the list itself, without leaving for its own page.
  */
 export function hasAgentsHome(version: PrototypeVersion): boolean {
-  return version === 'Agent 5';
+  return version === 'Agent 5' || version === 'AFD Agent 5';
+}
+
+/**
+ * Versions whose agents look ahead the way Agent 4's do. Every redesigned version has them, since
+ * each critique asked for approvals about to lapse and drafts that are not ready to be caught.
+ */
+export function agentsLookAhead(version: PrototypeVersion): boolean {
+  return hasAgentToday(version) || isRedesign(version);
 }
 
 /** The edition the chart package should render for a tracker version. */
