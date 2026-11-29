@@ -1,8 +1,12 @@
+import { ListTree } from 'lucide-react';
 import type { AgentCase } from '../agent/types';
 import { stageInfo, type AgentId } from '../agent3/model';
 import { groupOf, type GroupId } from './model';
 
 export type CardTab = 'activity' | 'log' | 'settings';
+
+/** The agents list's tab where it sits beside Agent 3's dashboard, which already goes by "Agents". */
+export const AGENT_LIST_TAB = { label: 'Agent list', Icon: ListTree };
 
 /** What the agents page has open. The tracker keeps it, so a trip to a request's page or the table comes back to the same place. */
 export interface AgentsView {
@@ -48,12 +52,12 @@ export interface Shown {
  * Acting on a request moves it to another group, and submitting one hands it to the other agent.
  * The open request stays open through both: its agent's card and its group are shown wherever it is now.
  */
-export function shownFor(view: AgentsView, cases: AgentCase[]): Shown {
+export function shownFor(view: AgentsView, cases: AgentCase[], agent6 = false): Shown {
   const groups = new Set(view.openGroups);
   const row = view.openRow ? cases.find((agentCase) => agentCase.recordId === view.openRow) ?? null : null;
   if (!row) return { agent: view.openAgent, groups, row: null };
   const agent = stageInfo(row.stage).agent;
-  groups.add(groupKey(agent, groupOf(row.stage)));
+  groups.add(groupKey(agent, groupOf(row.stage, agent6)));
   return { agent, groups, row };
 }
 

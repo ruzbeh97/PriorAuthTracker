@@ -17,9 +17,13 @@ import {
   SubmitProgress,
 } from '../agent/AgentCasePanel';
 import { phaseStart, runLength } from '../agent/portalRun';
+import { hasExtensionsDue, hasPlainWording, usePrototypeVersion } from '../prototypeVersion';
 import { caseSummary, formatClock, stageChip } from '../agent/scripts';
 import type { AgentCase, AgentRun, Criterion } from '../agent/types';
 import { AgentChip, AgentMark } from '../agent/ui';
+import { withExtensionDue } from '../agent3/model';
+import { PRIMARY_BUTTON } from '../agent3/styles';
+import { extensionRequestFor } from '../agent4/attention';
 import AgentBrowser, { type ReplayRequest } from './AgentBrowser';
 import AgentChat from './AgentChat';
 import { nextReplayNonce } from './browserScript';
@@ -88,6 +92,7 @@ function packetLockedReason(stage: AgentCase['stage']): string | null {
     case 'denied':
       return 'Draft an appeal to add documents to a new packet.';
     case 'monitoring':
+    case 'extension_due':
       return null;
     default:
       return 'The packet was already submitted, so documents can no longer be added.';
@@ -230,13 +235,14 @@ function ChartDocuments({
   );
 }
 
-function DecisionCard({
+export function DecisionCard({
   agentCase,
   record,
   onWatchLive,
   onReplay,
   onOpenFiles,
   onEvidence,
+  bare = false,
 }: {
   agentCase: AgentCase;
   record: AuthRecord;
@@ -244,8 +250,12 @@ function DecisionCard({
   onReplay: (run: AgentRun, at: number) => void;
   onOpenFiles: () => void;
   onEvidence: (criterion: Criterion) => void;
+  /** Leaves out the chip and step track, for a place that already shows them above the card. */
+  bare?: boolean;
 }) {
   const { state, actions } = useAgent();
+  const { version } = usePrototypeVersion();
+  const plain = hasPlainWording(version);
   const chip = stageChip(agentCase);
   const criteria = criteriaWithRules(agentCase, state.setup.payerRules);
   const source = agentCase.sourceId ? state.messages.find((message) => message.id === agentCase.sourceId) : undefined;
@@ -294,6 +304,30 @@ function DecisionCard({
         </button>
       </div>
     );
+  } else if (agentCase.stage === 'extension_due') {
+    const request = extensionRequestFor(record);
+    body = (
+      <div className="flex flex-col gap-2">
+        <p className="text-[13px] leading-5 text-text-primary">
+          The drafting agent can ask {agentCase.snapshot.payerName} for {request.visits} more visits through {request.endDate},
+          built from the plan of care and the latest progress note. It drafts nothing until you ask, and nothing is sent
+          until you approve the draft.
+        </p>
+        <button
+          type="button"
+          onClick={() => actions.extend(agentCase.recordId, request, { said: 'You asked for an extension request' })}
+          className={`self-start ${PRIMARY_BUTTON}`}
+        >
+          Draft the extension
+        </button>
+      </div>
+    );
+  } else if (agentCase.stage === 'monitoring' && hasExtensionsDue(version)) {
+    body = (
+      <p className="text-[13px] leading-5 text-text-primary">
+        No action required from you. The agent flags it when an extension is due.
+      </p>
+    );
   } else {
     body = <CaseBody agentCase={agentCase} record={record} />;
   }
@@ -302,12 +336,14 @@ function DecisionCard({
     <section className="flex flex-col gap-3 rounded-2xl rounded-tl-md border border-primary/20 bg-[#f6f7ff] p-3">
       <div className="flex items-center gap-2">
         <span className="text-xs font-medium uppercase tracking-wide text-text-secondary">Where it stands</span>
-        <span className="ml-auto">
-          <AgentChip label={chip.label} tone={chip.tone} />
-        </span>
+        {!bare && (
+          <span className="ml-auto">
+            <AgentChip label={chip.label} tone={chip.tone} />
+          </span>
+        )}
       </div>
-      {agentCase.stage !== 'monitoring' && <StageTrack stage={agentCase.stage} />}
-      <p className="text-[13px] font-medium leading-5 text-text-primary">{caseSummary(agentCase, criteria)}</p>
+      {!bare && agentCase.stage !== 'monitoring' && agentCase.stage !== 'extension_due' && <StageTrack stage={agentCase.stage} />}
+      <p className="text-[13px] font-medium leading-5 text-text-primary">{caseSummary(agentCase, criteria, { plain })}</p>
       {body}
       <CriteriaPeek agentCase={agentCase} onEvidence={onEvidence} onOpenFiles={onOpenFiles} />
     </section>
@@ -358,7 +394,12 @@ export default function AgentCasePage({
   redesign = false,
 }: AgentCasePageProps) {
   const { on, state, actions } = useAgent();
-  const agentCase = on ? state.cases[record.id] : undefined;
+  const extensionsDue = hasExtensionsDue(usePrototypeVersion().version);
+  const stored = on ? state.cases[record.id] : undefined;
+  const agentCase = useMemo(
+    () => (stored && extensionsDue ? withExtensionDue(stored, record) : stored),
+    [stored, extensionsDue, record],
+  );
   const criteria = useMemo(
     () => (agentCase ? criteriaWithRules(agentCase, state.setup.payerRules) : []),
     [agentCase, state.setup.payerRules],

@@ -1,4 +1,7 @@
-import { isRedesign, usePrototypeVersion } from '../prototypeVersion';
+import { withExtensionDue } from '../agent3/model';
+import { AGENT_COLOR, MARK_COLORS } from '../agent5/model';
+import { Emblem } from '../agent5/parts';
+import { hasAgentEmblems, hasExtensionsDue, hasPlainWording, isRedesign, usePrototypeVersion } from '../prototypeVersion';
 import type { AuthRecord } from '../types';
 import { criteriaWithRules, useAgent } from './agentStore';
 import { LEVEL_STEP, NEEDS_YOU_SUB, bucketFor, caseSummary, levelName, stageChip } from './scripts';
@@ -13,6 +16,14 @@ const CARDS: Array<{ bucket: AgentBucket; label: string; sub: string }> = [
   { bucket: 'resolved', label: 'Resolved by agent', sub: 'Approved and recorded' },
 ];
 
+/** Agent 6's marks take the places of the characters: flame (response) over the decisions, water (drafting) over the work. */
+const CARD_EMBLEM: Record<AgentBucket, string | [string, string, string, string]> = {
+  'needs-you': AGENT_COLOR.drafting,
+  working: AGENT_COLOR.response,
+  'waiting-others': MARK_COLORS,
+  resolved: MARK_COLORS,
+};
+
 const TEXT_BUTTON = 'text-[13px] font-medium text-primary hover:underline';
 
 /**
@@ -22,7 +33,9 @@ const TEXT_BUTTON = 'text-[13px] font-medium text-primary hover:underline';
 export function AgentTrackerHeader({ records, cards = true }: { records: AuthRecord[]; cards?: boolean }) {
   const { on, level, levels, state, actions } = useAgent();
   // The redesigned versions speak of the agents in the plural and give one estimate, here as on their own pages.
-  const redesign = isRedesign(usePrototypeVersion().version);
+  const { version } = usePrototypeVersion();
+  const redesign = isRedesign(version);
+  const emblems = hasAgentEmblems(version);
 
   if (!on) {
     return (
@@ -61,7 +74,7 @@ export function AgentTrackerHeader({ records, cards = true }: { records: AuthRec
     if (bucket) counts[bucket] += 1;
   }
   const portalCount = state.setup.portals.length;
-  const character = levels && state.setup.showCharacter;
+  const character = levels && state.setup.showCharacter && !emblems;
 
   return (
     <div className="flex flex-col gap-3 px-4 pb-4 pt-4">
@@ -118,7 +131,14 @@ export function AgentTrackerHeader({ records, cards = true }: { records: AuthRec
               {character && card.bucket === 'working' && (
                 <WaitingWaterCharacter className="pointer-events-none absolute -left-px -top-[69px] h-[110px] w-[217px]" />
               )}
-              <span className="text-sm font-medium text-text-primary">{card.label}</span>
+              {emblems ? (
+                <span className="flex items-center gap-2 text-sm font-medium text-text-primary">
+                  <Emblem color={CARD_EMBLEM[card.bucket]} size={20} />
+                  {card.label}
+                </span>
+              ) : (
+                <span className="text-sm font-medium text-text-primary">{card.label}</span>
+              )}
               <span className="text-[32px] leading-[38px] text-text-primary">{counts[card.bucket]}</span>
               <span className="text-[13px] leading-[18px] text-text-secondary">
                 {card.bucket === 'needs-you' ? NEEDS_YOU_SUB[level] : card.sub}
@@ -133,13 +153,16 @@ export function AgentTrackerHeader({ records, cards = true }: { records: AuthRec
 }
 
 /** What the agent is doing on one row of the tracker. */
-export function AgentStatusCell({ recordId }: { recordId: string }) {
+export function AgentStatusCell({ record }: { record: AuthRecord }) {
   const { state } = useAgent();
-  const agentCase = state.cases[recordId];
+  const { version } = usePrototypeVersion();
+  const plain = hasPlainWording(version);
+  const stored = state.cases[record.id];
+  const agentCase = stored && hasExtensionsDue(version) ? withExtensionDue(stored, record) : stored;
   // Expired and archived authorizations have nothing left for the agent to do.
   const chip = agentCase ? stageChip(agentCase) : { label: 'Closed', tone: 'neutral' as const };
   const summary = agentCase
-    ? caseSummary(agentCase, criteriaWithRules(agentCase, state.setup.payerRules))
+    ? caseSummary(agentCase, criteriaWithRules(agentCase, state.setup.payerRules), { plain })
     : 'Expired or archived';
 
   return (

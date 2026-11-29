@@ -1,6 +1,10 @@
 import { watchPhrase } from '../agent/agentStore';
 import { firstName, portalById } from '../agent/scripts';
 import type { AgentCase, AgentEvent, AgentLevel, AgentSetup, AgentStage, AgentTeam } from '../agent/types';
+import { coverageFor } from '../agent4/schedule';
+import { EXPIRING_WITHIN_DAYS } from '../lifecycle';
+import type { AuthRecord } from '../types';
+import { formatAuthDate } from '../utils';
 
 /** The two agents, keyed the same way as their settings. */
 export type AgentId = keyof AgentTeam;
@@ -69,14 +73,94 @@ export const STAGES: StageInfo[] = [
   { stage: 'monitoring', agent: 'response', turn: 'watch', label: 'Watching utilization and end dates', short: 'Watching' },
 ];
 
-const STAGE_INFO = Object.fromEntries(STAGES.map((info) => [info.stage, info])) as Record<AgentStage, StageInfo>;
+/** Agent 6 only. It sits outside `STAGES`, so the versions without it list the stages they always had. */
+export const EXTENSION_DUE: StageInfo = {
+  stage: 'extension_due',
+  agent: 'drafting',
+  turn: 'you',
+  label: 'Extension due',
+  short: 'Extension due',
+};
+
+const STAGE_INFO = Object.fromEntries([...STAGES, EXTENSION_DUE].map((info) => [info.stage, info])) as Record<
+  AgentStage,
+  StageInfo
+>;
 
 export function stageInfo(stage: AgentStage): StageInfo {
   return STAGE_INFO[stage];
 }
 
-export function stagesOf(agent: AgentId): StageInfo[] {
-  return STAGES.filter((info) => info.agent === agent);
+/** `extensionsDue` adds Agent 6's "Extension due" after the drafting agent's other stages. */
+export function stagesOf(agent: AgentId, extensionsDue = false): StageInfo[] {
+  const stages = STAGES.filter((info) => info.agent === agent);
+  return extensionsDue && agent === EXTENSION_DUE.agent ? [...stages, EXTENSION_DUE] : stages;
+}
+
+/** A way to narrow an agent's requests: one stage, or a group of them that share whose move it is. */
+export interface StageFilter {
+  id: string;
+  label: string;
+  short: string;
+  turn: Turn;
+  stages: AgentStage[];
+}
+
+/**
+ * Agent 6 groups the agents' stages by whose move it is, the way its agent list does. The response agent keeps
+ * its own steps where only it moves the request, and calls a task out to anyone "Waiting on others".
+ */
+const GROUPED: Record<AgentId, Array<Omit<StageFilter, 'short'> & { short?: string }>> = {
+  drafting: [
+    { id: 'needs-you', label: 'Needs your decision', turn: 'you', stages: ['blocked', 'draft_ready', 'extension_due'] },
+    { id: 'working', label: 'Agent working', turn: 'agent', stages: ['assembling', 'submitting'] },
+    { id: 'waiting-others', label: 'Waiting on others', turn: 'others', stages: ['needs_info'] },
+  ],
+  response: [
+    { id: 'needs-you', label: 'Needs your decision', turn: 'you', stages: ['confirm_update', 'denied'] },
+    { id: 'working', label: 'Agent working', turn: 'agent', stages: ['awaiting_payer', 'monitoring'] },
+    { id: 'waiting-others', label: 'Waiting on others', turn: 'others', stages: ['p2p_requested'] },
+    { id: 'approved', label: 'Approved with next steps', turn: 'done', stages: ['approved'] },
+  ],
+};
+
+export function filtersOf(agent: AgentId, extensionsDue = false, grouped = false): StageFilter[] {
+  const stages = stagesOf(agent, extensionsDue);
+  if (grouped) {
+    const held = new Set(stages.map((info) => info.stage));
+    return GROUPED[agent].map((group) => ({
+      ...group,
+      short: group.short ?? group.label,
+      stages: group.stages.filter((stage) => held.has(stage)),
+    }));
+  }
+  return stages.map((info) => ({ id: info.stage, label: info.label, short: info.short, turn: info.turn, stages: [info.stage] }));
+}
+
+/**
+ * An approval needs an extension once every visit it has left is already booked, or once it ends
+ * within two weeks. Approvals that don't count visits go by the end date alone.
+ */
+export function needsExtension(record: AuthRecord): boolean {
+  const { tracksVisits, visitsLeft, daysLeft } = coverageFor(record);
+  return (tracksVisits && visitsLeft <= record.visitsScheduled) || (daysLeft !== null && daysLeft <= EXPIRING_WITHIN_DAYS);
+}
+
+/** "24 of 24 visits used or booked. Ends 12/18/2026." */
+function extensionDueLine(record: AuthRecord): string {
+  const { tracksVisits, daysLeft } = coverageFor(record);
+  const used = tracksVisits
+    ? `${record.visitsCompleted + record.visitsScheduled} of ${record.visitsAuthorized} visits used or booked. `
+    : '';
+  const end = daysLeft === 0 ? 'today' : formatAuthDate(record.endDate, '');
+  if (!end) return used.trim();
+  return `${used}${daysLeft !== null && daysLeft < 0 ? `Ended ${end}` : `Ends ${end}`}.`;
+}
+
+/** Agent 6's view of a request: a watched approval that needs an extension is the authorizer's to ask for. */
+export function withExtensionDue(agentCase: AgentCase, record: AuthRecord): AgentCase {
+  if (agentCase.stage !== 'monitoring' || !needsExtension(record)) return agentCase;
+  return { ...agentCase, stage: 'extension_due', extensionDue: extensionDueLine(record) };
 }
 
 export interface Phase {
@@ -94,7 +178,14 @@ export interface Phase {
 
 export const PHASES: Phase[] = [
   { id: 'build', label: 'Build', title: 'Being prepared', owner: 'drafting', agent: 'drafting', stages: ['assembling', 'needs_info'] },
-  { id: 'review', label: 'Review', title: 'Ready for you', owner: 'you', agent: 'drafting', stages: ['draft_ready'] },
+  {
+    id: 'review',
+    label: 'Review',
+    title: 'Ready for you',
+    owner: 'you',
+    agent: 'drafting',
+    stages: ['draft_ready', 'extension_due'],
+  },
   { id: 'submit', label: 'Submit', title: 'Being sent', owner: 'drafting', agent: 'drafting', stages: ['submitting', 'blocked'] },
   {
     id: 'payer',
@@ -130,7 +221,7 @@ export type DashboardView =
 export type StageCounts = Record<AgentStage, number>;
 
 export function countByStage(cases: AgentCase[]): StageCounts {
-  const counts = Object.fromEntries(STAGES.map((info) => [info.stage, 0])) as StageCounts;
+  const counts = Object.fromEntries(Object.keys(STAGE_INFO).map((stage) => [stage, 0])) as StageCounts;
   for (const agentCase of cases) counts[agentCase.stage] += 1;
   return counts;
 }
@@ -140,7 +231,8 @@ function plural(count: number, one: string, many = `${one}s`): string {
 }
 
 /** One line under a pipeline step: what is happening inside it. */
-export function phaseNote(phase: Phase, counts: StageCounts): string {
+/** `grouped` names a task out to anyone "waiting on others", for Agent 6. */
+export function phaseNote(phase: Phase, counts: StageCounts, grouped = false): string {
   const notes: string[] = [];
   switch (phase.id) {
     case 'build':
@@ -148,7 +240,9 @@ export function phaseNote(phase: Phase, counts: StageCounts): string {
       if (counts.needs_info > 0) notes.push(`${counts.needs_info} waiting on the provider for information`);
       return notes.join(' · ') || 'Nothing being prepared';
     case 'review':
-      return counts.draft_ready > 0 ? 'Drafts waiting for your approval' : 'No drafts waiting';
+      if (counts.draft_ready > 0) notes.push('Drafts waiting for your approval');
+      if (counts.extension_due > 0) notes.push(`${plural(counts.extension_due, 'extension')} due`);
+      return notes.join(' · ') || 'No drafts waiting';
     case 'submit':
       if (counts.submitting > 0) notes.push(`${counts.submitting} being entered in the payer portal`);
       if (counts.blocked > 0) notes.push(`${counts.blocked} stopped and need you`);
@@ -157,7 +251,7 @@ export function phaseNote(phase: Phase, counts: StageCounts): string {
       const yours = counts.denied + counts.confirm_update;
       if (counts.awaiting_payer > 0) notes.push(`${counts.awaiting_payer} waiting for a decision`);
       if (yours > 0) notes.push(`${yours} need you`);
-      if (counts.p2p_requested > 0) notes.push(`${counts.p2p_requested} peer-to-peer`);
+      if (counts.p2p_requested > 0) notes.push(`${counts.p2p_requested} ${grouped ? 'waiting on others' : 'peer-to-peer'}`);
       return notes.join(' · ') || 'Nothing with payers';
     }
     default:
@@ -178,9 +272,18 @@ export function casesOf(cases: AgentCase[], agent: AgentId): AgentCase[] {
     );
 }
 
-const URGENCY: Partial<Record<AgentStage, number>> = { blocked: 0, denied: 1, confirm_update: 2, draft_ready: 3 };
+const URGENCY: Partial<Record<AgentStage, number>> = {
+  blocked: 0,
+  denied: 1,
+  confirm_update: 2,
+  extension_due: 3,
+  draft_ready: 4,
+};
 
-/** Requests waiting on the authorizer: stopped submissions and denials first, then approvals to confirm, then drafts. */
+/**
+ * Requests waiting on the authorizer: stopped submissions and denials first, then approvals to
+ * confirm, then extensions due, then drafts.
+ */
 export function needsYou(cases: AgentCase[]): AgentCase[] {
   return cases
     .filter((agentCase) => stageInfo(agentCase.stage).turn === 'you')
@@ -211,6 +314,7 @@ function draftingStatus(cases: AgentCase[], setup: AgentSetup): string {
   const assembling = at('assembling');
   const blocked = at('blocked');
   const drafts = at('draft_ready');
+  const due = at('extension_due');
   const waiting = at('needs_info');
   const lines: string[] = [];
 
@@ -236,6 +340,13 @@ function draftingStatus(cases: AgentCase[], setup: AgentSetup): string {
       drafts.length === 1
         ? `${drafts[0].snapshot.patientName}'s draft is ready for your review.`
         : `${drafts.length} drafts are ready for your review.`,
+    );
+  }
+  if (due.length > 0) {
+    lines.push(
+      due.length === 1
+        ? `${due[0].snapshot.patientName}'s approval needs an extension. I'll draft it when you ask.`
+        : `${due.length} approvals need an extension. I'll draft each one when you ask.`,
     );
   }
   if (waiting.length > 0) {
@@ -300,8 +411,16 @@ export function statusLine(agent: AgentId, cases: AgentCase[], setup: AgentSetup
   return agent === 'drafting' ? draftingStatus(cases, setup) : responseStatus(cases, setup);
 }
 
-/** What has to happen before a request moves again, and who does it. */
-export function nextStep(agentCase: AgentCase, setup: AgentSetup, level: AgentLevel): string {
+/**
+ * What has to happen before a request moves again, and who does it. `plain` keeps the approved step
+ * short, and says a watched approval needs nothing until it is flagged, as Agent 6 flags it.
+ */
+export function nextStep(
+  agentCase: AgentCase,
+  setup: AgentSetup,
+  level: AgentLevel,
+  { plain = false }: { plain?: boolean } = {},
+): string {
   const { snapshot } = agentCase;
   const portal = portalById(agentCase.portalId).name;
   switch (agentCase.stage) {
@@ -328,11 +447,16 @@ export function nextStep(agentCase: AgentCase, setup: AgentSetup, level: AgentLe
     case 'p2p_requested':
       return `Next, ${snapshot.provider} completes the peer-to-peer call.`;
     case 'approved':
-      return agentCase.patientNotice === 'drafted'
-        ? `Next, you send ${firstName(snapshot.patientName)} the scheduling text the agent drafted.`
-        : 'Nothing is left to do on this request.';
+      if (agentCase.patientNotice !== 'drafted') return 'Nothing is left to do on this request.';
+      return plain
+        ? `Next, send ${firstName(snapshot.patientName)} the scheduling text.`
+        : `Next, you send ${firstName(snapshot.patientName)} the scheduling text the agent drafted.`;
+    case 'extension_due':
+      return 'Next, ask the drafting agent to draft the extension.';
     default:
-      return 'Next, the agent drafts an extension before visits or dates run out.';
+      return plain
+        ? 'No action required from you. The agent flags it when an extension is due.'
+        : 'Next, the agent drafts an extension before visits or dates run out.';
   }
 }
 

@@ -3,6 +3,7 @@ import {
   agentsLookAhead,
   hasAgentCasePage,
   hasAgentsHome,
+  hasFullDay,
   hasReviewFixes,
   isAgentEdition,
   usePrototypeVersion,
@@ -55,10 +56,14 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   }, [state.setup]);
 
   // The busy day is Agent 4.2's. Its extra requests leave with it, so every other version has the day it always had.
-  const busyElsewhere = state.busyDay && !hasReviewFixes(version);
+  // Agent 6 always has the fuller one, once the agents are on and the tour, which follows the standard day, is over.
+  const fullDay = hasFullDay(version);
+  const busyElsewhere = state.busyDay && (fullDay ? state.tutorial.active : !hasReviewFixes(version) || state.busyFull);
+  const wantsFullDay = fullDay && on && !state.tutorial.active && !(state.busyDay && state.busyFull);
   useEffect(() => {
     if (busyElsewhere) dispatch({ type: 'demo/busy-day', on: false });
-  }, [busyElsewhere]);
+    else if (wantsFullDay) dispatch({ type: 'demo/busy-day', on: true, full: true });
+  }, [busyElsewhere, wantsFullDay]);
 
   // First visit to the Agent version walks the authorizer through setup.
   useEffect(() => {

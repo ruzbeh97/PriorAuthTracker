@@ -3,6 +3,10 @@ import { ArrowLeft, ArrowRight, Check, CircleAlert, FileText, Settings2 } from '
 import AgentCharacter from '../agent/AgentCharacter';
 import { StageTrack, SubmitProgress } from '../agent/AgentCasePanel';
 import { criteriaWithRules, useAgent } from '../agent/agentStore';
+import { hasBareAgentHeader, hasDraftingGroups, hasExtensionsDue, hasInlineDecisions, hasPlainWording, usePrototypeVersion } from '../prototypeVersion';
+import type { AuthRecord } from '../types';
+import AgentChat from '../agent2/AgentChat';
+import { DecisionCard } from '../agent2/AgentCasePage';
 import {
   AGENTS_STEP,
   AGENT_LEVELS,
@@ -28,7 +32,7 @@ import {
   nextStep,
   settingsFacts,
   stageInfo,
-  stagesOf,
+  filtersOf,
   statusLine,
   type AgentId,
   type DashboardView,
@@ -55,6 +59,7 @@ function Fact({ label, value }: { label: string; value: string }) {
 /** One request's progress: where it stands, what moves it next, and every step taken so far. */
 function RequestProgress({ agentCase, onOpenRecord }: { agentCase: AgentCase; onOpenRecord: OpenRecord }) {
   const { level, state, actions } = useAgent();
+  const plain = hasPlainWording(usePrototypeVersion().version);
   const { snapshot } = agentCase;
   const criteria = criteriaWithRules(agentCase, state.setup.payerRules);
   const met = criteria.filter((row) => row.met).length;
@@ -83,11 +88,11 @@ function RequestProgress({ agentCase, onOpenRecord }: { agentCase: AgentCase; on
         </button>
       </div>
 
-      {agentCase.stage !== 'monitoring' && <StageTrack stage={agentCase.stage} />}
+      {agentCase.stage !== 'monitoring' && agentCase.stage !== 'extension_due' && <StageTrack stage={agentCase.stage} />}
 
       <div className={`flex flex-col gap-2 rounded-lg p-3 ${yours ? 'bg-[#eef1fe]' : 'bg-surface-variant'}`}>
         <p className={SECTION_LABEL}>Where it stands</p>
-        <p className="text-[13px] font-medium leading-5 text-text-primary">{caseSummary(agentCase, criteria)}</p>
+        <p className="text-[13px] font-medium leading-5 text-text-primary">{caseSummary(agentCase, criteria, { plain })}</p>
         {agentCase.stage === 'submitting' && <SubmitProgress agentCase={agentCase} />}
         {agentCase.stage === 'denied' && agentCase.recommendation && (
           <p className="text-[13px] leading-5 text-text-primary">{agentCase.recommendation}</p>
@@ -98,7 +103,7 @@ function RequestProgress({ agentCase, onOpenRecord }: { agentCase: AgentCase; on
             {agentCase.issue.portalMessage}
           </p>
         )}
-        <p className="text-[13px] leading-5 text-text-secondary">{nextStep(agentCase, state.setup, level)}</p>
+        <p className="text-[13px] leading-5 text-text-secondary">{nextStep(agentCase, state.setup, level, { plain })}</p>
         <dl className="flex flex-wrap gap-x-6 gap-y-1 pt-1 text-xs leading-4 text-text-secondary">
           <Fact label="Portal" value={portalById(agentCase.portalId).name} />
           {agentCase.reference && <Fact label="Reference" value={agentCase.reference} />}
@@ -190,6 +195,60 @@ function RequestProgress({ agentCase, onOpenRecord }: { agentCase: AgentCase; on
   );
 }
 
+/** One request worked in place: the request page's conversation with the agent, with the decision in front of you at its end. */
+function RequestWorkspace({
+  agentCase,
+  record,
+  onOpenRecord,
+}: {
+  agentCase: AgentCase;
+  record: AuthRecord;
+  onOpenRecord: OpenRecord;
+}) {
+  const chip = stageChip(agentCase);
+  const { snapshot } = agentCase;
+  const openRequest = () => onOpenRecord(agentCase.recordId);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 flex-col gap-4 border-b border-outline p-5">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <h2 className="min-w-0 truncate text-base font-medium leading-6 text-text-primary">{snapshot.patientName}</h2>
+              <AgentChip label={chip.label} tone={chip.tone} />
+            </div>
+            <p className="truncate text-[13px] leading-5 text-text-secondary">
+              {snapshot.service} · {snapshot.payerName}
+              {snapshot.codes ? ` · ${snapshot.codes}` : ''}
+            </p>
+          </div>
+          <button type="button" onClick={openRequest} className={SECONDARY_BUTTON}>
+            Open full request
+            <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+          </button>
+        </div>
+        {agentCase.stage !== 'monitoring' && agentCase.stage !== 'extension_due' && <StageTrack stage={agentCase.stage} />}
+      </div>
+      <AgentChat
+        agentCase={agentCase}
+        startAtDecision
+        decision={
+          <DecisionCard
+            bare
+            agentCase={agentCase}
+            record={record}
+            onWatchLive={openRequest}
+            onReplay={openRequest}
+            onOpenFiles={openRequest}
+            onEvidence={openRequest}
+          />
+        }
+      />
+    </div>
+  );
+}
+
 const LOG_PAGE = 30;
 
 /** Everything one agent logged, by day. */
@@ -231,32 +290,41 @@ function AgentLog({ items, onOpenRecord }: { items: FeedItem[]; onOpenRecord: Op
 /** One agent's page: how it is set up, every request it holds, and each request's progress step by step. */
 export default function AgentDetail({
   cases,
+  records,
   view,
   onViewChange,
   onOpenRecord,
 }: {
   cases: AgentCase[];
+  /** The tracker's authorizations, which a request worked in place reads beside its case. */
+  records: AuthRecord[];
   view: AgentView;
   onViewChange: (view: DashboardView) => void;
   onOpenRecord: OpenRecord;
 }) {
   const { level, levels, state, actions } = useAgent();
+  const { version } = usePrototypeVersion();
+  const bareHeader = hasBareAgentHeader(version);
+  const inline = hasInlineDecisions(version);
   const { agent } = view;
   const profile = AGENTS[agent];
   const held = useMemo(() => casesOf(cases, agent), [cases, agent]);
   const counts = useMemo(() => countByStage(held), [held]);
   const log = useMemo(() => buildFeed(cases, agent), [cases, agent]);
   const listed = view.stages ? held.filter((agentCase) => view.stages!.includes(agentCase.stage)) : held;
-  const selected = listed.find((agentCase) => agentCase.recordId === view.selected) ?? listed[0];
+  // A request worked in place moves through the list as you act on it, so the one on screen stays on screen.
+  const [pinned, setPinned] = useState<string | null>(null);
+  const selected = listed.find((agentCase) => agentCase.recordId === (view.selected ?? (inline ? pinned : null))) ?? listed[0];
+  if (inline && selected && !view.selected && selected.recordId !== pinned) setPinned(selected.recordId);
+  const selectedRecord = selected && records.find((record) => record.id === selected.recordId);
   const facts = settingsFacts(agent, state.setup, level);
   const levelLine = AGENT_LEVELS.find((entry) => entry.level === level)?.agent[agent === 'drafting' ? 0 : 1];
   const character = levels && state.setup.showCharacter;
   const update = (patch: Partial<AgentView>) => onViewChange({ ...view, ...patch });
 
-  const toggleStage = (stage: AgentStage) => {
-    const only = view.stages?.length === 1 && view.stages[0] === stage;
-    update({ stages: only ? null : [stage], selected: null });
-  };
+  const isOn = (stages: AgentStage[]) =>
+    !!view.stages && view.stages.length === stages.length && stages.every((stage) => view.stages!.includes(stage));
+  const toggleFilter = (stages: AgentStage[]) => update({ stages: isOn(stages) ? null : stages, selected: null });
 
   return (
     <div className="mx-auto flex w-full max-w-[1800px] flex-col gap-4 px-5 pb-6 pt-4">
@@ -306,21 +374,23 @@ export default function AgentDetail({
           <p className={`self-start rounded-lg px-3 py-2 text-[13px] leading-5 text-text-primary ${BUBBLE[agent]}`}>
             {statusLine(agent, cases, state.setup)}
           </p>
-          <ul className="flex flex-wrap items-center gap-1.5">
-            {levels && levelLine && (
-              <li className="rounded-md bg-[#e7eafd] px-2 py-0.5 text-xs leading-5 text-[#1d2a6b]">
-                <span className="font-medium text-primary">
-                  Level {level} · {levelName(level)}:
-                </span>{' '}
-                {levelLine}
-              </li>
-            )}
-            {facts.map((fact) => (
-              <li key={fact} className="rounded-md border border-outline bg-white px-2 py-0.5 text-xs leading-5 text-text-secondary">
-                {fact}
-              </li>
-            ))}
-          </ul>
+          {!bareHeader && (
+            <ul className="flex flex-wrap items-center gap-1.5">
+              {levels && levelLine && (
+                <li className="rounded-md bg-[#e7eafd] px-2 py-0.5 text-xs leading-5 text-[#1d2a6b]">
+                  <span className="font-medium text-primary">
+                    Level {level} · {levelName(level)}:
+                  </span>{' '}
+                  {levelLine}
+                </li>
+              )}
+              {facts.map((fact) => (
+                <li key={fact} className="rounded-md border border-outline bg-white px-2 py-0.5 text-xs leading-5 text-text-secondary">
+                  {fact}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         {levels && (
           <button
@@ -377,15 +447,15 @@ export default function AgentDetail({
               All
               <span className="font-normal tabular-nums">{held.length}</span>
             </button>
-            {stagesOf(agent).map((info) => {
-              const active = !!view.stages?.includes(info.stage);
-              const count = counts[info.stage];
+            {filtersOf(agent, hasExtensionsDue(version), hasDraftingGroups(version)).map((info) => {
+              const active = isOn(info.stages);
+              const count = info.stages.reduce((sum, stage) => sum + counts[stage], 0);
               return (
                 <button
-                  key={info.stage}
+                  key={info.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => toggleStage(info.stage)}
+                  onClick={() => toggleFilter(info.stages)}
                   className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors ${
                     active
                       ? 'border-primary bg-[#e7eafd] text-primary'
@@ -403,10 +473,10 @@ export default function AgentDetail({
           </div>
 
           {selected ? (
-            <div className={`flex items-start ${CARD}`}>
+            <div className={`flex ${inline ? 'h-[calc(100vh-460px)] min-h-[520px] items-stretch overflow-hidden' : 'items-start'} ${CARD}`}>
               <ul
                 aria-label="Requests"
-                className="flex w-[340px] shrink-0 flex-col divide-y divide-outline self-stretch border-r border-outline @max-[1000px]:w-[270px]"
+                className={`flex w-[340px] shrink-0 flex-col divide-y divide-outline self-stretch border-r border-outline @max-[1000px]:w-[270px] ${inline ? 'overflow-y-auto overscroll-contain' : ''}`}
               >
                 {listed.map((agentCase) => {
                   const chip = stageChip(agentCase);
@@ -440,8 +510,15 @@ export default function AgentDetail({
                   );
                 })}
               </ul>
-              <QueryContainer className="sticky top-0 min-w-0 flex-1">
-                <RequestProgress key={selected.recordId} agentCase={selected} onOpenRecord={onOpenRecord} />
+              <QueryContainer
+                className={inline ? 'flex min-h-0 min-w-0 flex-1 flex-col' : 'sticky top-0 min-w-0 flex-1'}
+                containerClassName={inline ? 'min-h-0 flex-1' : ''}
+              >
+                {inline && selectedRecord ? (
+                  <RequestWorkspace key={selected.recordId} agentCase={selected} record={selectedRecord} onOpenRecord={onOpenRecord} />
+                ) : (
+                  <RequestProgress key={selected.recordId} agentCase={selected} onOpenRecord={onOpenRecord} />
+                )}
               </QueryContainer>
             </div>
           ) : (

@@ -51,7 +51,12 @@ export type AgentStage =
   | 'p2p_requested'
   | 'blocked'
   | 'confirm_update'
-  | 'monitoring';
+  | 'monitoring'
+  /**
+   * A watched approval that is running out, as Agent 6 shows it. The store never moves a request here:
+   * the views put a `monitoring` request in this stage when the tracker record says it needs an extension.
+   */
+  | 'extension_due';
 
 /**
  * How much the agent does without asking. 1 drafts and suggests, 2 submits after approval,
@@ -246,6 +251,8 @@ export interface AgentCase {
   proposed?: { patch: RecordPatch; note: string };
   /** What an extension round asks for. Kept after approval so the result can be shown. */
   extension?: ExtensionRequest;
+  /** Why the approval needs an extension, from the tracker record. Set only alongside the `extension_due` stage. */
+  extensionDue?: string;
   /** Set when the authorizer has dealt with something the agent flagged at this stage. */
   handled?: HandledFlag;
   /** A task routed on the authorizer's say-so, alongside the agent's own `task`. */
@@ -349,6 +356,8 @@ export interface AgentState {
   filter: AgentBucket | null;
   /** Bumped when the demo data is reseeded, so the tracker starts from clean records. */
   epoch: number;
-  /** True while the demo's busy day is on, which adds requests that need the authorizer. Only Agent 4.2 offers it. */
+  /** True while the demo's busy day is on, which adds requests that need the authorizer. Agent 4.2 offers it, and Agent 6 always has it. */
   busyDay: boolean;
+  /** True when the busy day carries Agent 6's ten extra requests: stopped submissions, approvals to confirm, and peer-to-peer reviews. */
+  busyFull: boolean;
 }

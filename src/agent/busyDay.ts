@@ -818,18 +818,399 @@ function readyToFinish(): Seeded[] {
   ];
 }
 
-function seeded(): Seeded[] {
-  return [...atRisk(), ...readyToFinish()];
+/** The request a portal stop interrupted: the draft was built and approved, then the agent stopped mid-submission. */
+function stoppedDraft(person: Person, rows: Array<[string, string]>, packet: string[], approvedMinutes: number) {
+  const id = `${BUSY_PREFIX}${person.number}`;
+  return {
+    criteria: criteria(rows),
+    packet: [...packet, formFor(person.payer)],
+    started: [
+      { id: `${id}-e0`, at: minutesAgo(approvedMinutes + 40), text: `Picked up the order from ${person.provider}'s visit note` },
+      { id: `${id}-e1`, at: minutesAgo(approvedMinutes + 39), text: `Matched ${rows.length} of ${rows.length} ${person.payer} criteria to the chart` },
+      { id: `${id}-e2`, at: minutesAgo(approvedMinutes + 38), text: 'Drafted the request and packet' },
+      { id: `${id}-e3`, at: minutesAgo(approvedMinutes), text: 'You approved the draft', byUser: true },
+    ],
+  };
 }
 
-/** The tracker records for a busy day, dated from today like the rest of the demo. */
-export function busyDayRecords(): AuthRecord[] {
-  return seeded().map((entry) => entry.record);
+const PORTAL_NAME: Record<string, string> = {
+  availity: 'Availity',
+  evicore: 'eviCore',
+  medicare: 'Medicare Advantage portal',
+  uhc: 'UnitedHealthcare Provider Portal',
+};
+
+/**
+ * Agent 6's fuller day adds ten more: three submissions the drafting agent stopped, a denial, three
+ * approvals to confirm, and three peer-to-peer reviews out with providers. Seven of them wait on the
+ * authorizer, which brings Needs your decision to twenty-five.
+ */
+function stoppedAndPeer(): Seeded[] {
+  const felix: Person = {
+    number: 19,
+    name: 'Felix Navarro',
+    dob: '05/14/1987',
+    mrn: 'MRN-02283-4471',
+    payer: 'UnitedHealthcare',
+    service: 'pt',
+    provider: 'Sarah Adams',
+    facility: 'Riverside Clinic',
+    assignedTo: 'Jaime Mandela',
+  };
+  const monica: Person = {
+    number: 20,
+    name: 'Monica Reyes',
+    dob: '10/02/1976',
+    mrn: 'MRN-02291-0836',
+    payer: 'BCBS',
+    service: 'knee-mri',
+    provider: 'Dana Whitfield PA-C',
+    facility: 'Riverside Imaging',
+    assignedTo: 'Jaime Mandela',
+  };
+  const desmond: Person = {
+    number: 21,
+    name: 'Desmond Clarke',
+    dob: '01/19/1959',
+    mrn: 'MRN-02304-7752',
+    payer: 'Aetna',
+    service: 'labs',
+    provider: 'Dana Whitfield PA-C',
+    facility: 'Riverside Clinic',
+    assignedTo: 'Jaime Mandela',
+  };
+  const beatrice: Person = {
+    number: 22,
+    name: 'Beatrice Lowell',
+    dob: '07/07/1970',
+    mrn: 'MRN-02312-3398',
+    payer: 'BCBS',
+    service: 'arthroscopy',
+    provider: 'Marcus Hale MD',
+    facility: 'Hale Orthopedics',
+    assignedTo: 'Jaime Mandela',
+  };
+  const theo: Person = {
+    number: 23,
+    name: 'Theo Marsh',
+    dob: '11/23/1995',
+    mrn: 'MRN-02327-6014',
+    payer: 'UnitedHealthcare',
+    service: 'knee-mri',
+    provider: 'Dana Whitfield PA-C',
+    facility: 'Riverside Imaging',
+    assignedTo: 'Jaime Mandela',
+  };
+  const gloria: Person = {
+    number: 24,
+    name: 'Gloria Hendricks',
+    dob: '04/30/1963',
+    mrn: 'MRN-02335-9127',
+    payer: 'Aetna',
+    service: 'pt',
+    provider: 'Jon Jones',
+    facility: 'Sunnybrook Hospital',
+    assignedTo: 'Jaime Mandela',
+  };
+  const kenji: Person = {
+    number: 25,
+    name: 'Kenji Sato',
+    dob: '08/16/1982',
+    mrn: 'MRN-02348-2265',
+    payer: 'Cigna',
+    service: 'ot',
+    provider: 'Dr. Li',
+    facility: 'Westside Rehab',
+    assignedTo: 'Jaime Mandela',
+  };
+  const marisol: Person = {
+    number: 26,
+    name: 'Marisol Vega',
+    dob: '02/11/1958',
+    mrn: 'MRN-02356-8840',
+    payer: 'Humana',
+    service: 'injection',
+    provider: 'Marcus Hale MD',
+    facility: 'MAIN OFFICE',
+    assignedTo: 'Jaime Mandela',
+  };
+  const victor: Person = {
+    number: 27,
+    name: 'Victor Lindgren',
+    dob: '12/04/1946',
+    mrn: 'MRN-02363-1509',
+    payer: 'Medicare',
+    service: 'slp',
+    provider: 'Dr. Li',
+    facility: 'Westside Rehab',
+    assignedTo: 'Jaime Mandela',
+  };
+  const adele: Person = {
+    number: 28,
+    name: 'Adele Fontaine',
+    dob: '09/27/1989',
+    mrn: 'MRN-02371-4683',
+    payer: 'Cigna',
+    service: 'knee-mri',
+    provider: 'Dana Whitfield PA-C',
+    facility: 'Riverside Imaging',
+    assignedTo: 'Jaime Mandela',
+  };
+
+  /** A plan that renewed with a new member ID while the chart still has the old card. */
+  const memberStop = (person: Person, triedId: string, foundId: string, plan: string, draft: ReturnType<typeof stoppedDraft>, minutes: number): Seeded => {
+    const id = `${BUSY_PREFIX}${person.number}`;
+    const portal = PORTAL_NAME[PORTAL[person.payer].id];
+    return {
+      record: recordFor(person, { memberId: triedId }),
+      agentCase: caseFor(person, {
+        stage: 'blocked',
+        criteria: draft.criteria,
+        packet: draft.packet,
+        submitStep: 1,
+        memberId: triedId,
+        issue: {
+          kind: 'member_not_found',
+          step: 1,
+          portalMessage:
+            'No active coverage found for this member ID and date of birth on the requested date of service. Check the member information and try again. (MBR-104)',
+          triedId,
+          foundId,
+          foundPlan: plan,
+          coverageStart: authDate(-20),
+        },
+        events: [
+          ...draft.started,
+          { id: `${id}-e4`, at: minutesAgo(minutes + 1), text: `${portal} found no active coverage for member ID ${triedId}` },
+          { id: `${id}-e5`, at: minutesAgo(minutes + 1), text: `Searched by name and date of birth. Found member ID ${foundId}` },
+          { id: `${id}-e6`, at: minutesAgo(minutes), text: 'Stopped before submitting. Nothing was sent' },
+        ],
+      }),
+    };
+  };
+
+  const felixDraft = stoppedDraft(felix, THERAPY_ROWS('Sarah Adams'), THERAPY_PACKET, 90);
+  const felixAnswered = [
+    { question: 'Is this a new episode of care?', answer: 'Yes', source: `PT evaluation, ${authDate(-5)}` },
+    { question: 'Visits requested', answer: '12 (2 times a week for 6 weeks)', source: 'Plan of care' },
+    { question: 'Objective findings at evaluation', answer: 'Knee flexion 95°, quad strength 4-/5', source: 'PT evaluation · exam' },
+  ];
+
+  /** A denial the payer response agent read, with the letter it came in. */
+  const denial = (
+    person: Person,
+    options: { channel: 'fax' | 'email'; reason: string; short: string; minutes: number; recommendation: string; rows: Array<[string, string]>; packet: string[] },
+  ): { agentCase: AgentCase; letter: CommMessage } => {
+    const id = `${BUSY_PREFIX}${person.number}`;
+    const letterId = `msg-${id}-${options.channel}`;
+    const portal = PORTAL_NAME[PORTAL[person.payer].id];
+    return {
+      letter: denialLetter(person, { id: letterId, channel: options.channel, reason: options.reason, short: options.short, replyBy: authDate(10), minutes: options.minutes }),
+      agentCase: caseFor(person, {
+        stage: 'denied',
+        criteria: criteria(options.rows),
+        packet: [...options.packet, formFor(person.payer)],
+        submitStep: 4,
+        reference: referenceOf(person),
+        sourceId: letterId,
+        denialReason: options.short,
+        recommendation: options.recommendation,
+        events: [
+          { id: `${id}-e0`, at: minutesAgo(60 * 50), text: 'You approved the draft', byUser: true },
+          { id: `${id}-e1`, at: minutesAgo(60 * 50 - 1), text: `Submitted to ${portal}. Reference ${referenceOf(person)}` },
+          {
+            id: `${id}-e2`,
+            at: minutesAgo(options.minutes),
+            text: `Read ${options.channel === 'fax' ? 'a fax' : 'an email'} from ${person.payer}: not approved`,
+            sourceId: letterId,
+          },
+        ],
+      }),
+    };
+  };
+
+  /** An approval the agent read and drafted into the tracker, waiting for someone to check it before it lands. */
+  const toConfirm = (person: Person, via: 'email' | 'portal', authNumber: string, rows: Array<[string, string]>, packet: string[], minutes: number): Seeded => {
+    const id = `${BUSY_PREFIX}${person.number}`;
+    const portal = PORTAL_NAME[PORTAL[person.payer].id];
+    const details = { authNumber, start: authDate(0), end: authDate(90), reference: referenceOf(person) };
+    const base = caseFor(person, {
+      stage: 'confirm_update',
+      criteria: criteria(rows),
+      packet: [...packet, formFor(person.payer)],
+      submitStep: 4,
+      reference: referenceOf(person),
+      outcome: { kind: 'approved', via },
+      events: [],
+    });
+    const letter = via === 'email' ? approvalMessage(base, details, `msg-${id}-email`, minutesAgo(minutes)) : null;
+    const read = letter
+      ? { id: `${id}-e2`, at: minutesAgo(minutes), text: `Read an email from ${person.payer}: approved`, sourceId: letter.id }
+      : { id: `${id}-e2`, at: minutesAgo(minutes), text: `Checked ${portal}: approved` };
+    return {
+      record: recordFor(person, { state: 'Auth Requested' }),
+      agentCase: {
+        ...base,
+        sourceId: letter?.id,
+        portalSourceAt: letter ? undefined : minutesAgo(minutes),
+        proposed: {
+          patch: { authNumber, startDate: details.start, endDate: details.end, state: 'Authorized', status: 'Active' },
+          note: `Approved by ${person.payer}. Authorization ${authNumber} recorded from ${letter ? 'an email' : portal}.`,
+        },
+        events: [
+          { id: `${id}-e0`, at: minutesAgo(60 * 30), text: 'You approved the draft', byUser: true },
+          { id: `${id}-e1`, at: minutesAgo(60 * 30 - 1), text: `Submitted to ${portal}. Reference ${referenceOf(person)}` },
+          read,
+          { id: `${id}-e3`, at: minutesAgo(minutes - 1), text: 'Drafted the tracker update for you to confirm' },
+        ],
+        updatedAt: minutesAgo(minutes - 1),
+      },
+      messages: letter ? [letter] : [],
+    };
+  };
+
+  /** A denial the authorizer took to a peer-to-peer review. The call is the provider's to book. */
+  const peerReview = (person: Person, options: Parameters<typeof denial>[1] & { chose: number }): Seeded => {
+    const id = `${BUSY_PREFIX}${person.number}`;
+    const { agentCase, letter } = denial(person, options);
+    return {
+      record: recordFor(person, { state: 'Peer-to-Peer Required' }),
+      agentCase: {
+        ...agentCase,
+        stage: 'p2p_requested',
+        recommendation: undefined,
+        task: {
+          id: `agent-task-${id}-p2p`,
+          name: `Peer-to-peer call with ${person.payer} for ${person.name}. Pick a time by ${authDate(12)}`,
+          assignedTo: person.provider,
+        },
+        events: [
+          ...agentCase.events,
+          { id: `${id}-e3`, at: minutesAgo(options.chose), text: 'You chose a peer-to-peer review', byUser: true },
+          { id: `${id}-e4`, at: minutesAgo(options.chose - 1), text: `Requested the review and sent a task to ${person.provider}` },
+        ],
+        updatedAt: minutesAgo(options.chose - 1),
+      },
+      messages: [letter],
+    };
+  };
+
+  const beatriceDenial = denial(beatrice, {
+    channel: 'fax',
+    reason: 'Six weeks of conservative treatment before surgery is not documented',
+    short: 'Conservative treatment not documented',
+    minutes: 130,
+    recommendation:
+      'The PT discharge summary from 10/28 documents seven weeks of therapy with no improvement. It was filed under scanned documents, so it missed the first packet. An appeal with it attached answers the reviewer.',
+    rows: ARTHROSCOPY_ROWS('11/16', '11/06'),
+    packet: ['Visit note 11/16', 'MRI report 11/06'],
+  });
+  return [
+    {
+      record: recordFor(felix, { visitsScheduled: 1 }),
+      agentCase: caseFor(felix, {
+        stage: 'blocked',
+        criteria: felixDraft.criteria,
+        packet: felixDraft.packet,
+        submitStep: 2,
+        answers: felixAnswered,
+        issue: {
+          kind: 'clinical_question',
+          step: 2,
+          portalMessage: 'Answer all required questions to continue. Incomplete requests are saved as drafts for 30 days.',
+          answered: felixAnswered,
+          question: 'LEFS score at the initial evaluation (0 to 80). Required for lower extremity therapy requests.',
+          measure: 'LEFS score',
+          checked: [`PT evaluation, ${authDate(-5)}`, 'scanned intake forms', 'visit notes and flowsheets'],
+          fallback: 'Answering "Not collected" sends the request to UnitedHealthcare clinical review, which can take up to 14 days instead of a same-day decision.',
+          providerAnswer: '38',
+        },
+        events: [
+          ...felixDraft.started,
+          { id: 'busy-19-e4', at: minutesAgo(33), text: 'Answered 3 of 4 UnitedHealthcare clinical questions from the chart' },
+          { id: 'busy-19-e5', at: minutesAgo(33), text: "UnitedHealthcare requires a LEFS score. None in the chart, so I didn't answer it" },
+          { id: 'busy-19-e6', at: minutesAgo(32), text: 'Saved the request as a draft in UnitedHealthcare Provider Portal. Nothing was submitted' },
+        ],
+      }),
+    },
+    memberStop(
+      monica,
+      'B884120395',
+      'B884907213',
+      'BCBS Blue Choice PPO',
+      stoppedDraft(monica, KNEE_MRI_ROWS('11/20', '11/07'), ['Visit note 11/20', 'PT progress summary', 'X-ray report 11/07'], 70),
+      52,
+    ),
+    memberStop(
+      desmond,
+      'W512703388',
+      'W519246071',
+      'Aetna Choice POS II',
+      stoppedDraft(
+        desmond,
+        [
+          ['Orders signed by the ordering provider', 'Signed orders · Dana Whitfield PA-C'],
+          ['Diagnosis supports each code', 'Visit note 11/21 · assessment'],
+          ['Clinical notes support CPT 75956', 'Visit note 11/21 · plan'],
+        ],
+        ['Visit note 11/21', 'Signed orders'],
+        150,
+      ),
+      118,
+    ),
+    { record: recordFor(beatrice, { state: 'Auth Requested' }), agentCase: beatriceDenial.agentCase, messages: [beatriceDenial.letter] },
+    toConfirm(gloria, 'email', 'AET-PA-3381940', THERAPY_ROWS('Jon Jones'), THERAPY_PACKET, 27),
+    toConfirm(kenji, 'portal', 'EVC-PA-7720518', THERAPY_ROWS('Dr. Li'), THERAPY_PACKET, 66),
+    toConfirm(theo, 'email', 'UHC-PA-6094215', KNEE_MRI_ROWS('11/18', '11/09'), ['Visit note 11/18', 'PT progress summary', 'X-ray report 11/09'], 12),
+    peerReview(marisol, {
+      channel: 'fax',
+      reason: 'Imaging showing joint degeneration is required for a corticosteroid injection',
+      short: 'No imaging on file',
+      minutes: 60 * 26,
+      chose: 60 * 24,
+      recommendation: '',
+      rows: INJECTION_ROWS('11/17', '10/02'),
+      packet: ['Visit note 11/17'],
+    }),
+    peerReview(victor, {
+      channel: 'email',
+      reason: 'Medical necessity for continued speech therapy is not established',
+      short: 'Medical necessity not established',
+      minutes: 60 * 30,
+      chose: 60 * 29,
+      recommendation: '',
+      rows: [
+        ['Signed plan of care on file', 'Plan of care · Dr. Li'],
+        ['Diagnosis supports the service', 'Evaluation · assessment'],
+        ['Progress documented in the last 30 days', 'Latest progress note'],
+      ],
+      packet: ['Evaluation', 'Plan of care', 'Latest progress note'],
+    }),
+    peerReview(adele, {
+      channel: 'fax',
+      reason: 'The exam findings do not support internal derangement',
+      short: 'Exam findings do not support MRI',
+      minutes: 60 * 8,
+      chose: 60 * 7,
+      recommendation: '',
+      rows: KNEE_MRI_ROWS('11/22', '11/10'),
+      packet: ['Visit note 11/22', 'PT progress summary', 'X-ray report 11/10'],
+    }),
+  ];
+}
+
+function seeded(full = false): Seeded[] {
+  return [...atRisk(), ...readyToFinish(), ...(full ? stoppedAndPeer() : [])];
+}
+
+/** The tracker records for a busy day, dated from today like the rest of the demo. `full` adds Agent 6's ten. */
+export function busyDayRecords(full = false): AuthRecord[] {
+  return seeded(full).map((entry) => entry.record);
 }
 
 /** What the agents hold for a busy day: a request for each record, the payer letters behind them, and the texts ready to send. */
-export function busyDaySeed(): { cases: AgentCase[]; messages: CommMessage[]; smsDrafts: Record<string, SmsDraft> } {
-  const entries = seeded();
+export function busyDaySeed(full = false): { cases: AgentCase[]; messages: CommMessage[]; smsDrafts: Record<string, SmsDraft> } {
+  const entries = seeded(full);
   return {
     cases: entries.map((entry) => entry.agentCase),
     messages: entries.flatMap((entry) => entry.messages ?? []),

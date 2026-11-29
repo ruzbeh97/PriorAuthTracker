@@ -5,6 +5,7 @@ import { autoSubmits, criteriaWithRules, useAgent } from '../agent/agentStore';
 import { firstName, portalById, stageChip } from '../agent/scripts';
 import type { MemberIssue, QuestionIssue } from '../agent/types';
 import { Spinner } from '../agent/ui';
+import { extensionRequestFor } from '../agent4/attention';
 import { formatAuthDate } from '../utils';
 import { MARK_COLORS, inSentence, roundName, type Row } from './model';
 import { Emblem } from './parts';
@@ -542,6 +543,23 @@ export default function RowSteps(props: StepsProps) {
         </ol>
       );
 
+    case 'extension_due': {
+      const request = extensionRequestFor(record);
+      return (
+        <ol className="flex flex-col">
+          <ActiveStep
+            title="Draft the extension"
+            lead="Draft the extension:"
+            body={`${agentCase.extensionDue ?? ''} The drafting agent asks ${snapshot.payerName} for ${request.visits} more visits through ${request.endDate}, built from the plan of care and the latest progress note. It drafts nothing until you ask, and brings the draft to you before anything is sent.`.trim()}
+            changes={[{ field: 'Request', from: 'Extension due', to: 'Extension being drafted' }]}
+            button="Draft the extension"
+            onRun={() => actions.extend(agentCase.recordId, request, { said: 'You asked for an extension request' })}
+            onOpenRequest={onOpenRequest}
+          />
+        </ol>
+      );
+    }
+
     case 'needs_info': {
       const who = agentCase.task?.assignedTo ?? snapshot.provider;
       return (
@@ -593,19 +611,10 @@ export default function RowSteps(props: StepsProps) {
       );
 
     case 'assembling':
-      return (
-        <Idle busy>
-          Nothing for you to do. The agent is {agentCase.round === 'appeal' ? 'writing the appeal' : 'building the packet'} and
-          brings it to you when it is ready.
-        </Idle>
-      );
+      return <Idle busy>Nothing for you to do.</Idle>;
 
     case 'p2p_requested':
-      return (
-        <Idle>
-          Nothing for you to do. {snapshot.provider} has the peer-to-peer call with {snapshot.payerName}.
-        </Idle>
-      );
+      return <Idle>Nothing for you to do.</Idle>;
 
     case 'approved': {
       const draft = state.smsDrafts[snapshot.patientName];
@@ -654,6 +663,6 @@ export default function RowSteps(props: StepsProps) {
     }
 
     default:
-      return <Idle>Nothing needs you. The agent drafts an extension before visits or dates run out.</Idle>;
+      return <Idle>Nothing needs you.</Idle>;
   }
 }

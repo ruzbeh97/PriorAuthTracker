@@ -411,6 +411,7 @@ export function bucketFor(stage: AgentStage): AgentBucket | null {
     case 'denied':
     case 'blocked':
     case 'confirm_update':
+    case 'extension_due':
       return 'needs-you';
     case 'assembling':
     case 'submitting':
@@ -468,6 +469,8 @@ export function stageChip(agentCase: AgentCase): { label: string; tone: ChipTone
       };
     case 'confirm_update':
       return { label: 'Confirm update', tone: 'primary' };
+    case 'extension_due':
+      return { label: 'Extension due', tone: 'primary' };
     case 'assembling':
       return { label: 'Assembling', tone: 'working' };
     case 'submitting':
@@ -485,8 +488,15 @@ export function stageChip(agentCase: AgentCase): { label: string; tone: ChipTone
   }
 }
 
-/** `criteria` lets callers count the clinic's payer rules alongside the payer's own. */
-export function caseSummary(agentCase: AgentCase, criteria: Criterion[] = agentCase.criteria): string {
+/**
+ * `criteria` lets callers count the clinic's payer rules alongside the payer's own. `plain` names the
+ * payer and how the approval arrived.
+ */
+export function caseSummary(
+  agentCase: AgentCase,
+  criteria: Criterion[] = agentCase.criteria,
+  { plain = false }: { plain?: boolean } = {},
+): string {
   const portal = portalById(agentCase.portalId).name;
   switch (agentCase.stage) {
     case 'assembling':
@@ -505,6 +515,13 @@ export function caseSummary(agentCase: AgentCase, criteria: Criterion[] = agentC
     case 'awaiting_payer':
       return `Sent to ${portal}. Watching for a reply`;
     case 'approved':
+      if (plain) {
+        const how =
+          agentCase.portalSourceAt || agentCase.outcome.via === 'portal'
+            ? `in ${portal}`
+            : `by ${sourceLabel(agentCase.outcome.via)}`;
+        return `${agentCase.snapshot.payerName} approved it ${how}. The approval is recorded.`;
+      }
       return agentCase.portalSourceAt
         ? `Approved. Read from ${portal}`
         : `Approved. Read from ${sourceLabel(agentCase.outcome.via)}`;
@@ -518,6 +535,8 @@ export function caseSummary(agentCase: AgentCase, criteria: Criterion[] = agentC
       return `${agentCase.snapshot.payerName} approved. Check the details before they are recorded`;
     case 'p2p_requested':
       return `Peer-to-peer requested. Task sent to ${agentCase.snapshot.provider}`;
+    case 'extension_due':
+      return agentCase.extensionDue ?? 'Running out of visits or days';
     default:
       return 'Watching utilization and the end date';
   }

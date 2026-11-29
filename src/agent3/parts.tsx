@@ -2,6 +2,9 @@ import { Droplet, Flame, User, Users } from 'lucide-react';
 import { useAgent } from '../agent/agentStore';
 import { formatWhen } from '../agent/scripts';
 import type { AgentStage } from '../agent/types';
+import { AGENT_COLOR } from '../agent5/model';
+import { Emblem } from '../agent5/parts';
+import { hasAgentEmblems, hasDraftingGroups, usePrototypeVersion } from '../prototypeVersion';
 import { ACTOR_LABEL, PHASES, patientList, phaseIndex, type Actor, type AgentId, type FeedItem, type Turn } from './model';
 
 const ACTOR_TONE: Record<Actor, string> = {
@@ -11,8 +14,16 @@ const ACTOR_TONE: Record<Actor, string> = {
   others: 'bg-[#efefef] text-text-secondary',
 };
 
-/** Water for the drafting agent and flame for the payer response agent, matching their characters. */
+/** Water for the drafting agent and flame for the payer response agent, matching their characters. Agent 6 draws Agent 5's mark instead. */
 export function ActorAvatar({ actor, size = 24 }: { actor: Actor; size?: number }) {
+  const emblems = hasAgentEmblems(usePrototypeVersion().version);
+  if (emblems && (actor === 'drafting' || actor === 'response')) {
+    return (
+      <span role="img" aria-label={ACTOR_LABEL[actor]} title={ACTOR_LABEL[actor]} className="inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
+        <Emblem color={AGENT_COLOR[actor]} size={size} />
+      </span>
+    );
+  }
   const Icon = actor === 'drafting' ? Droplet : actor === 'response' ? Flame : actor === 'you' ? User : Users;
   return (
     <span
@@ -38,14 +49,17 @@ const TURN_DOT: Record<Exclude<Turn, 'agent'>, string> = {
 
 /** Marks whose move a stage is. It takes the agent's color, and pulses, while the agent is the one working. */
 export function TurnDot({ turn, agent, active }: { turn: Turn; agent: AgentId; active: boolean }) {
-  const tone = !active ? 'bg-black/15' : turn === 'agent' ? `${AGENT_DOT[agent]} animate-pulse` : TURN_DOT[turn];
+  // Agent 6 shows "Agent working" in one purple for both agents, grey when nothing is being worked.
+  const purple = hasDraftingGroups(usePrototypeVersion().version);
+  const working = purple ? 'bg-[#7b4de0]' : AGENT_DOT[agent];
+  const tone = !active ? 'bg-black/15' : turn === 'agent' ? `${working} animate-pulse` : TURN_DOT[turn];
   return <span className={`h-2 w-2 shrink-0 rounded-full ${tone}`} />;
 }
 
 /** The request's five steps as a strip, for rows too small for the labelled track. */
 export function MiniTrack({ stage }: { stage: AgentStage }) {
   const active = phaseIndex(stage);
-  const finished = stage === 'approved' || stage === 'monitoring';
+  const finished = stage === 'approved' || stage === 'monitoring' || stage === 'extension_due';
   return (
     <span
       role="img"

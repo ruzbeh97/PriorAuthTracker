@@ -76,6 +76,7 @@ export function Emblem({
 const PILL_TONE: Record<GroupTone, string> = {
   amber: 'bg-[#fdf1d3] text-[#9a6407]',
   blue: 'bg-[#e4e9ff] text-[#3b4fd8]',
+  violet: 'bg-[#ece6fb] text-[#6b3fd0]',
   grey: 'bg-black/5 text-fg-secondary',
   green: 'bg-[#e4f6ec] text-[#0f7a4f]',
   plain: 'bg-white text-fg-secondary ring-1 ring-inset ring-black/15',

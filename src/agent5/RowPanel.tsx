@@ -5,6 +5,7 @@ import { criteriaWithRules, useAgent } from '../agent/agentStore';
 import { channelLabel, formatWhen, portalById } from '../agent/scripts';
 import { ACTOR_LABEL, actorOf, isLogEvent, nextStep } from '../agent3/model';
 import { ActorAvatar } from '../agent3/parts';
+import { hasPlainWording, usePrototypeVersion } from '../prototypeVersion';
 import { afterNext, standing, type Row } from './model';
 import RowSteps from './steps';
 
@@ -42,6 +43,7 @@ export default function RowPanel({
   onOpenRequest: () => void;
 }) {
   const { state, actions, level } = useAgent();
+  const plain = hasPlainWording(usePrototypeVersion().version);
   const [filesOpen, setFilesOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -53,6 +55,9 @@ export default function RowPanel({
   // Newest first.
   const events = agentCase.events.filter(isLogEvent).reverse();
   const portal = portalById(agentCase.portalId).name;
+  // A watched approval has no step for the authorizer, so the panel is the left column alone.
+  const idle = agentCase.stage === 'monitoring';
+  const next = afterNext(nextStep(agentCase, state.setup, level, { plain }));
 
   // Opening a request, or its move to another group, should not leave its steps below the fold.
   useEffect(() => {
@@ -83,7 +88,7 @@ export default function RowPanel({
         )}
 
         <Heading>What to do next</Heading>
-        <p className={`mt-0.5 ${PROSE}`}>{afterNext(nextStep(agentCase, state.setup, level))}</p>
+        <p className={`mt-0.5 ${PROSE}`}>{idle && !next.startsWith('No action') ? `No action required from you. ${next}` : next}</p>
 
         {source && (
           <>
@@ -193,18 +198,20 @@ export default function RowPanel({
         )}
       </div>
 
-      <div className="min-w-0 flex-1" aria-label="Suggested actions">
-        <RowSteps
-          row={row}
-          reviewed={reviewed}
-          onReviewed={() => {
-            // Reviewing means looking, so the criteria and the packet open as the step is ticked off.
-            setFilesOpen(true);
-            onReviewed();
-          }}
-          onOpenRequest={onOpenRequest}
-        />
-      </div>
+      {!idle && (
+        <div className="min-w-0 flex-1" aria-label="Suggested actions">
+          <RowSteps
+            row={row}
+            reviewed={reviewed}
+            onReviewed={() => {
+              // Reviewing means looking, so the criteria and the packet open as the step is ticked off.
+              setFilesOpen(true);
+              onReviewed();
+            }}
+            onOpenRequest={onOpenRequest}
+          />
+        </div>
+      )}
     </div>
   );
 }

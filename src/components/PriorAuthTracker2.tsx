@@ -17,6 +17,8 @@ import {
   hasAgentDashboard,
   hasAgentToday,
   hasAgentsHome,
+  hasAgentList,
+  hasFullDay,
   hasReviewFixes,
   isRedesign,
   usePrototypeVersion,
@@ -34,8 +36,8 @@ import { agentUpdateLanded, applyAgentUpdates } from '../agent/records';
 import { bucketFor } from '../agent/scripts';
 import AuthPackagePage from '../cart/AuthPackagePage';
 import AgentCasePage, { type DecisionHandlers } from '../agent2/AgentCasePage';
-import AgentDashboard, { AgentViewSwitch } from '../agent3/AgentDashboard';
-import type { DashboardView } from '../agent3/model';
+import AgentDashboard, { AgentListLayoutSwitch, AgentViewSwitch, type AgentListLayout } from '../agent3/AgentDashboard';
+import type { AgentId, DashboardView } from '../agent3/model';
 import { attentionFor } from '../agent4/attention';
 import { BriefCard } from '../agent4/Brief';
 import { Standing, TodayStatusCell } from '../agent4/parts';
@@ -43,7 +45,7 @@ import { bookedVisits, onDay } from '../agent4/schedule';
 import TodayPage from '../agent4/TodayPage';
 import { INITIAL_TODAY, TODAY_HOME, markDone, type TodayView } from '../agent4/view';
 import AgentsHome from '../agent5/AgentsHome';
-import { INITIAL_AGENTS_VIEW, type AgentsView } from '../agent5/view';
+import { AGENT_LIST_TAB, INITIAL_AGENTS_VIEW, type AgentsView } from '../agent5/view';
 import AfdBoard from '../afd/Board';
 import { CaseBrief, CaseStatus } from '../afd/CaseBrief';
 import AfdConsole from '../afd/Console';
@@ -697,6 +699,11 @@ export default function PriorAuthTracker2({
   // Agent 5 opens on the agents list, where a request is read and acted on in place.
   const agentsHome = hasAgentsHome(version) && !redesign;
   const [agentsView, setAgentsView] = useState<AgentsView>(INITIAL_AGENTS_VIEW);
+  // Agent 6 has Agent 5's agents list as a tab beside Agent 3's dashboard. The tour walks the dashboard, so it
+  // shows the dashboard while it runs.
+  const [listTab, setListTab] = useState(false);
+  // The tab can show an agent as the dashboard's page for it instead of as a card in the list.
+  const [listLayout, setListLayout] = useState<AgentListLayout>('list');
   const [displayOpen, setDisplayOpen] = useState(false);
   const [orderBy, setOrderBy] = useState<OrderField>('startDate');
   const [orderDir, setOrderDir] = useState<'asc' | 'desc'>('desc');
@@ -738,17 +745,46 @@ export default function PriorAuthTracker2({
   // Agent 4 has no queue cards above its table to filter with, so a filter left on in another version is ignored there.
   const agentFilter = agentOn && !today && !redesign ? agent.state.filter : null;
   const agentFocus = agent.state.focus;
+  const agentList = hasAgentList(version) && listTab && !agent.state.tutorial.active;
+  const agentListRows = agentList && listLayout === 'list';
+  const agentPage = (id: AgentId): DashboardView => ({ kind: 'agent', agent: id, stages: null, selected: null, tab: 'requests' });
+  const openListAgent = (id: AgentId) => {
+    setListTab(true);
+    setAgentsView((before) => ({ ...before, openAgent: id, openRow: null }));
+    setDashboardView(listLayout === 'page' ? agentPage(id) : { kind: 'home' });
+  };
+  const changeListLayout = (next: AgentListLayout) => {
+    setListLayout(next);
+    if (next === 'page') {
+      setDashboardView(agentPage(agentsView.openAgent ?? 'drafting'));
+    } else {
+      if (dashboardView.kind === 'agent') {
+        const id = dashboardView.agent;
+        setAgentsView((before) => ({ ...before, openAgent: id, openRow: null }));
+      }
+      setDashboardView({ kind: 'home' });
+    }
+  };
+  const listLayoutSwitch = <AgentListLayoutSwitch layout={listLayout} onChange={changeListLayout} />;
 
   // Agent 4.2's busy day puts its extra records on the tracker while it is on, and takes them off after.
   // The agents already hold a request for each, so they arrive ready to be worked.
-  const busyDay = fixes && agent.state.busyDay;
-  const [seenBusyDay, setSeenBusyDay] = useState(false);
-  if (busyDay !== seenBusyDay) {
-    setSeenBusyDay(busyDay);
+  // Agent 6's full day is the busy day with ten more, and it is always on there.
+  const busyDay = (fixes || hasFullDay(version)) && agent.state.busyDay;
+  const busyFull = busyDay && agent.state.busyFull;
+  const busyKey = busyFull ? 'full' : busyDay ? 'busy' : 'off';
+  const [seenBusyDay, setSeenBusyDay] = useState<'full' | 'busy' | 'off'>('off');
+  if (busyKey !== seenBusyDay) {
+    setSeenBusyDay(busyKey);
     setRecords((current) => {
-      const there = current.some((record) => isBusyRecord(record.id));
-      if (busyDay === there) return current;
-      return busyDay ? [...current, ...busyDayRecords()] : current.filter((record) => !isBusyRecord(record.id));
+      // Records already on the tracker keep whatever has happened to them. Only what is missing is added.
+      const wanted = busyDay ? busyDayRecords(busyFull) : [];
+      const wantedIds = new Set(wanted.map((record) => record.id));
+      const there = new Set(current.map((record) => record.id));
+      return [
+        ...current.filter((record) => !isBusyRecord(record.id) || wantedIds.has(record.id)),
+        ...wanted.filter((record) => !there.has(record.id)),
+      ];
     });
     if (!busyDay) {
       // Whatever was open from the busy day closes with it.
@@ -848,8 +884,8 @@ export default function PriorAuthTracker2({
           setDashboardView({ kind: 'home' });
         }
         setTodayView((before) => ({ ...before, selected: recordId }));
-      } else if (agentsHome && agentCases[recordId]) {
-        // In Agent 5 a request opens in place in its agent's table, for the same reason.
+      } else if ((agentsHome || (agentListRows && dashboardView.kind !== 'table')) && agentCases[recordId]) {
+        // In Agent 5, and on Agent 6's agents list, a request opens in place in its agent's table, for the same reason.
         if (selectedRecordId !== recordId) {
           setSelectedRecordId(null);
           setDashboardView({ kind: 'home' });
@@ -867,7 +903,7 @@ export default function PriorAuthTracker2({
   // The tutorial follows along with whichever request is on screen: on its own page, open in Today,
   // or open in place on the agents list.
   const todayOnScreen = today && dashboardView.kind !== 'table';
-  const agentsOnScreen = agentsHome && dashboardView.kind !== 'table';
+  const agentsOnScreen = (agentsHome || agentListRows) && dashboardView.kind !== 'table';
   // Agent 4.2 has its own All Authorizations tab, so the table view left open in another version does not apply to it.
   const afdOnScreen = redesign && (fixes || dashboardView.kind !== 'table');
   const openRecordId =
@@ -1404,6 +1440,8 @@ export default function PriorAuthTracker2({
           view={agentsView}
           onViewChange={setAgentsView}
           onOpenTable={() => setDashboardView({ kind: 'table' })}
+          onOpenDashboard={agentList ? () => setListTab(false) : undefined}
+          layoutSwitch={agentList ? listLayoutSwitch : undefined}
           onOpenRecord={(recordId) => {
             // The request is left open in place, so Back returns to it where it was.
             setAgentsView((before) => ({ ...before, openRow: recordId }));
@@ -1463,12 +1501,30 @@ export default function PriorAuthTracker2({
   if (hasAgentDashboard(version) && dashboardView.kind !== 'table') {
     return (
       <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
-        <AgentDashboard
-          records={dashboardRecords}
-          view={dashboardView}
-          onViewChange={setDashboardView}
-          onOpenRecord={setSelectedRecordId}
-        />
+        {agentList ? (
+          <AgentDashboard
+            records={dashboardRecords}
+            view={dashboardView.kind === 'agent' ? dashboardView : agentPage(agentsView.openAgent ?? 'drafting')}
+            onViewChange={(next) => {
+              // Leaving the agent's page by its "Agents" link goes back to the dashboard, off this tab.
+              if (next.kind === 'home') setListTab(false);
+              if (next.kind === 'agent') setAgentsView((before) => ({ ...before, openAgent: next.agent, openRow: null }));
+              setDashboardView(next);
+            }}
+            onOpenRecord={setSelectedRecordId}
+            second={{ ...AGENT_LIST_TAB, onSelect: () => {} }}
+            listLayoutSwitch={listLayoutSwitch}
+          />
+        ) : (
+          <AgentDashboard
+            records={dashboardRecords}
+            view={dashboardView}
+            onViewChange={setDashboardView}
+            onOpenRecord={setSelectedRecordId}
+            second={hasAgentList(version) ? { ...AGENT_LIST_TAB, onSelect: () => setListTab(true) } : undefined}
+            onSeeAll={hasAgentList(version) ? openListAgent : undefined}
+          />
+        )}
       </main>
     );
   }
@@ -1511,7 +1567,15 @@ export default function PriorAuthTracker2({
             home={hasAgentToday(version) ? TODAY_HOME : undefined}
             // The redesigned Agent 3 has a Measures view beside its Agents view, so the table offers both.
             second={
-              redesign && hasAgentDashboard(version)
+              hasAgentList(version)
+                ? {
+                    ...AGENT_LIST_TAB,
+                    onSelect: () => {
+                      setListTab(true);
+                      setDashboardView({ kind: 'home' });
+                    },
+                  }
+                : redesign && hasAgentDashboard(version)
                 ? {
                     label: 'Measures',
                     Icon: ChartLine,
@@ -1526,6 +1590,7 @@ export default function PriorAuthTracker2({
               if (next !== 'agents') return;
               // "Agents" means the Agents view, not whichever view of the home was last open.
               if (redesign) setAfdView((before) => ({ ...before, boardTab: 'agents' }));
+              setListTab(false);
               setDashboardView({ kind: 'home' });
             }}
           />
@@ -1998,7 +2063,7 @@ export default function PriorAuthTracker2({
 
                       {agentOn && (
                       <td className="px-4 py-2 w-[250px]">
-                        {today || redesign ? <TodayStatusCell record={record} /> : <AgentStatusCell recordId={record.id} />}
+                        {today || redesign ? <TodayStatusCell record={record} /> : <AgentStatusCell record={record} />}
                       </td>
                       )}
 

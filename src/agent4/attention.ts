@@ -281,7 +281,7 @@ function answerBy(facts: Facts): string {
 }
 
 /** What to ask the payer for when an approval is running out. */
-function extensionFor(record: AuthRecord, facts: Facts): ExtensionRequest {
+function extensionFor(record: AuthRecord, facts: Pick<Facts, 'coverage' | 'sentNote'>): ExtensionRequest {
   const asked = facts.sentNote ? Number(/(\d+)\s+(?:more\s+|additional\s+)?visits/i.exec(facts.sentNote.text)?.[1]) : NaN;
   const from = facts.coverage.end && facts.coverage.end.getTime() > startOfToday().getTime() ? facts.coverage.end : startOfToday();
   const end = new Date(from);
@@ -292,6 +292,14 @@ function extensionFor(record: AuthRecord, facts: Facts): ExtensionRequest {
     visitsUsed: record.visitsCompleted,
     endDate: formatAuthDateFromDate(end),
   };
+}
+
+/** The same extension, worked out from the tracker record alone, for pages that don't build the Today page's facts. */
+export function extensionRequestFor(record: AuthRecord): ExtensionRequest {
+  return extensionFor(record, {
+    coverage: coverageFor(record),
+    sentNote: teamNotes(record).find((note) => EXTENSION_SENT.test(note.text)),
+  });
 }
 
 interface Context {

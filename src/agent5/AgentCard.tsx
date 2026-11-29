@@ -6,6 +6,7 @@ import { AGENTS_STEP, AGENT_LEVELS, LEVEL_STEP, levelName } from '../agent/scrip
 import type { AgentCase } from '../agent/types';
 import { AGENTS, buildFeed, dayLabel, settingsFacts, statusLine, type AgentId, type FeedItem } from '../agent3/model';
 import { FeedRow } from '../agent3/parts';
+import { hasDraftingGroups, usePrototypeVersion } from '../prototypeVersion';
 import type { AuthRecord } from '../types';
 import { AGENT_COLOR, agentStats, groupsOf, matches, plural, rowsIn, type GroupId, type Row } from './model';
 import { AuthorizationCell, Emblem, GroupPill, OrderCell, PatientCell, StatusCell } from './parts';
@@ -233,9 +234,10 @@ function ActivityTable({
 }) {
   const searching = query.trim() !== '';
   // The open request stays listed whatever the search says, so typing never closes what is being read.
-  const groups = groupsOf(agent).map((group) => ({
+  const agent6 = hasDraftingGroups(usePrototypeVersion().version);
+  const groups = groupsOf(agent, agent6).map((group) => ({
     group,
-    rows: rowsIn(rows, agent, group.id).filter((row) => row.record.id === openRow || matches(row, query)),
+    rows: rowsIn(rows, agent, group.id, agent6).filter((row) => row.record.id === openRow || matches(row, query)),
   }));
   const ids = groups.flatMap((entry) => entry.rows.map((row) => row.record.id));
   const picked = ids.filter((id) => selectedIds.has(id)).length;

@@ -5,8 +5,9 @@ import { useAgent } from '../agent/agentStore';
 import { LEVEL_STEP, levelName, stageChip } from '../agent/scripts';
 import type { AgentCase } from '../agent/types';
 import { AgentViewSwitch, Welcome } from '../agent3/AgentDashboard';
-import { AGENTS, AGENT_IDS, needsYou, stageInfo, type AgentId } from '../agent3/model';
+import { AGENTS, AGENT_IDS, needsYou, stageInfo, withExtensionDue, type AgentId } from '../agent3/model';
 import QueryContainer from '../agent3/QueryContainer';
+import { hasDraftingGroups, hasExtensionsDue, usePrototypeVersion } from '../prototypeVersion';
 import type { AuthRecord } from '../types';
 import AgentCard from './AgentCard';
 import {
@@ -21,7 +22,7 @@ import {
   type Row,
 } from './model';
 import { Emblem } from './parts';
-import { groupKey, reviewKey, settled, shownFor, type AgentsView, type CardTab, type Shown } from './view';
+import { AGENT_LIST_TAB, groupKey, reviewKey, settled, shownFor, type AgentsView, type CardTab, type Shown } from './view';
 
 const TEXT_BUTTON = 'text-[13px] font-medium text-primary hover:underline';
 
@@ -140,6 +141,8 @@ export default function AgentsHome({
   view,
   onViewChange,
   onOpenTable,
+  onOpenDashboard,
+  layoutSwitch,
   onOpenRecord,
   selectedIds,
   onToggleSelect,
@@ -151,6 +154,10 @@ export default function AgentsHome({
   view: AgentsView;
   onViewChange: Dispatch<SetStateAction<AgentsView>>;
   onOpenTable: () => void;
+  /** Where the list is a tab beside Agent 3's dashboard, goes back to the dashboard. */
+  onOpenDashboard?: () => void;
+  /** Switches the tab to the dashboard's page for an agent, shown beside the view switch. */
+  layoutSwitch?: ReactNode;
   /** Opens a request's own page. */
   onOpenRecord: (recordId: string) => void;
   selectedIds: Set<string>;
@@ -159,12 +166,20 @@ export default function AgentsHome({
   renderAssignee: (record: AuthRecord) => ReactNode;
 }) {
   const { on, level, levels, state, actions } = useAgent();
+  const { version } = usePrototypeVersion();
+  const extensionsDue = hasExtensionsDue(version);
   const rows = useMemo<Row[]>(
-    () => records.flatMap((record) => (state.cases[record.id] ? [{ record, agentCase: state.cases[record.id] }] : [])),
-    [records, state.cases],
+    () =>
+      records.flatMap((record) => {
+        const agentCase = state.cases[record.id];
+        if (!agentCase) return [];
+        return [{ record, agentCase: extensionsDue ? withExtensionDue(agentCase, record) : agentCase }];
+      }),
+    [records, state.cases, extensionsDue],
   );
   const cases = useMemo(() => rows.map((row) => row.agentCase), [rows]);
-  const shown = shownFor(view, cases);
+  const agent6 = hasDraftingGroups(version);
+  const shown = shownFor(view, cases, agent6);
   const reviewed = useMemo(() => new Set(view.reviewed), [view.reviewed]);
   const stats = homeStats(cases);
   const saved = minutesSaved(cases);
@@ -187,7 +202,7 @@ export default function AgentsHome({
   // a request that moved to the other agent took its card with it.
   const change = (next: (base: AgentsView, onScreen: Shown) => AgentsView) =>
     onViewChange((before) => {
-      const onScreen = shownFor(before, cases);
+      const onScreen = shownFor(before, cases, agent6);
       return next(settled(before, onScreen), onScreen);
     });
 
@@ -209,7 +224,7 @@ export default function AgentsHome({
       if (!base.openGroups.includes(key)) return { ...base, openGroups: [...base.openGroups, key] };
       // Closing the group the open request is in closes the request with it.
       const { row } = onScreen;
-      const holdsOpenRow = !!row && key === groupKey(stageInfo(row.stage).agent, groupOf(row.stage));
+      const holdsOpenRow = !!row && key === groupKey(stageInfo(row.stage).agent, groupOf(row.stage, agent6));
       return {
         ...base,
         openGroups: base.openGroups.filter((entry) => entry !== key),
@@ -222,7 +237,7 @@ export default function AgentsHome({
 
   /** Opens a request in place wherever it is, from the review list or a line of a log. */
   const showRequest = (recordId: string) => {
-    const agentCase = state.cases[recordId];
+    const agentCase = cases.find((entry) => entry.recordId === recordId);
     if (!agentCase) return;
     const agent = stageInfo(agentCase.stage).agent;
     change((base) => ({ ...base, openRow: recordId, tabs: { ...base.tabs, [agent]: 'activity' } }));
@@ -234,7 +249,16 @@ export default function AgentsHome({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-outline bg-white">
       <header className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-outline bg-white px-4 py-2.5">
-        <AgentViewSwitch view="agents" onChange={(next) => next === 'table' && onOpenTable()} />
+        {onOpenDashboard ? (
+          <AgentViewSwitch
+            view="second"
+            second={{ ...AGENT_LIST_TAB, onSelect: () => {} }}
+            onChange={(next) => (next === 'table' ? onOpenTable() : onOpenDashboard())}
+          />
+        ) : (
+          <AgentViewSwitch view="agents" onChange={(next) => next === 'table' && onOpenTable()} />
+        )}
+        {layoutSwitch}
         <span className="flex-1" />
         {on && (
           <>

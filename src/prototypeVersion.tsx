@@ -12,6 +12,8 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 // "AFD Agent 4.2" starts as a copy of "AFD Agent 4" (shown as Agent 4.1) and adds what a design
 // review of the three found missing: a Measures tab, the authorization table rebuilt in the same
 // look, one helper behind every count, a Denied state, and a queue that holds up on a busy day.
+// "AFD Agent 6" sits in the same group but is a copy of "Agent 3": it takes every path Agent 3 takes, and
+// adds Agent 5's agents list as a tab beside the dashboard.
 export const PROTOTYPE_VERSIONS = [
   'P00',
   'P0',
@@ -26,6 +28,7 @@ export const PROTOTYPE_VERSIONS = [
   'AFD Agent 4',
   'AFD Agent 5',
   'AFD Agent 4.2',
+  'AFD Agent 6',
 ] as const;
 
 export type PrototypeVersion = (typeof PROTOTYPE_VERSIONS)[number];
@@ -42,13 +45,14 @@ export const VERSION_GROUPS: Array<{
   versions: Array<{ id: PrototypeVersion; label: string }>;
 }> = [
   {
-    name: 'New Versions',
+    name: 'Testing Variations',
     short: 'AFD',
     versions: [
       { id: 'AFD Agent 3', label: 'Agent 3.1' },
       { id: 'AFD Agent 4', label: 'Agent 4.1' },
       { id: 'AFD Agent 4.2', label: 'Agent 4.2' },
       { id: 'AFD Agent 5', label: 'Agent 5.1' },
+      { id: 'AFD Agent 6', label: 'Agent 6' },
     ],
   },
 ];
@@ -71,8 +75,8 @@ export function isRedesign(version: PrototypeVersion): version is RedesignVersio
 }
 
 /**
- * True for Agent 4.2 only. It is Agent 4.1 with the fixes from the design review, so wherever the
- * two differ the difference hangs on this, and Agent 3.1, 4.1, and 5.1 stay as they were.
+ * True for Agent 4.2: Agent 4.1 with the fixes from the design review. Wherever the two differ, the
+ * difference hangs on this. Agent 3.1, 4.1, and 5.1 stay as they were.
  */
 export function hasReviewFixes(version: PrototypeVersion): boolean {
   return version === 'AFD Agent 4.2';
@@ -86,6 +90,7 @@ export function isAgentEdition(version: PrototypeVersion): boolean {
     version === 'Agent 3' ||
     version === 'Agent 4' ||
     version === 'Agent 5' ||
+    version === 'AFD Agent 6' ||
     isRedesign(version)
   );
 }
@@ -93,13 +98,67 @@ export function isAgentEdition(version: PrototypeVersion): boolean {
 /** Agent 2 and later open a request on its own page, show the agent's browser, and offer agent levels. */
 export function hasAgentCasePage(version: PrototypeVersion): boolean {
   return (
-    version === 'Agent 2' || version === 'Agent 3' || version === 'Agent 4' || version === 'Agent 5' || isRedesign(version)
+    version === 'Agent 2' ||
+    version === 'Agent 3' ||
+    version === 'Agent 4' ||
+    version === 'Agent 5' ||
+    version === 'AFD Agent 6' ||
+    isRedesign(version)
   );
 }
 
 /** Agent 3 opens on the agents dashboard, with the authorization table one click away. */
 export function hasAgentDashboard(version: PrototypeVersion): boolean {
-  return version === 'Agent 3' || version === 'AFD Agent 3';
+  return version === 'Agent 3' || version === 'AFD Agent 3' || version === 'AFD Agent 6';
+}
+
+/** Agent 6 draws each agent with Agent 5's mark, in the agent's colour, wherever Agent 3 draws its water or flame. */
+export function hasAgentEmblems(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/**
+ * Agent 6 always runs a full day: Agent 4.2's busy day plus stopped submissions, approvals to confirm,
+ * and peer-to-peer reviews, so twenty-five requests wait on the authorizer.
+ */
+export function hasFullDay(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/** Agent 6 has Agent 5's agents list as a second home tab, beside Agent 3's dashboard. */
+export function hasAgentList(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/** Agent 6 says who approved a request and how ("Aetna approved it by fax"), where Agent 3 says "Read from fax". */
+export function hasPlainWording(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/** Agent 6 leaves the level and settings chips off the top of each agent's page, where Agent 3 lists them. */
+export function hasBareAgentHeader(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/** Agent 6 works a request from the agent's page: the request page's agent conversation and decision sit beside the list. */
+export function hasInlineDecisions(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/**
+ * Agent 6's dashboard and agent page group the agents' requests by whose move it is, as its agent list does, and
+ * call a task out to anyone "Waiting on others" instead of naming peer-to-peer.
+ */
+export function hasDraftingGroups(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/**
+ * Agent 6 hands a watched approval that is running out to the drafting agent as "Extension due",
+ * where it waits for the authorizer to ask for the extension. Agent 3 leaves it with the payer response agent.
+ */
+export function hasExtensionsDue(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
 }
 
 /**

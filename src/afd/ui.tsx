@@ -146,7 +146,7 @@ export function Tag({
 }) {
   if (size === 'xs') {
     return (
-      <span title={title} className={`ds-label-s inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap ${TONE_TEXT[tone]} ${className}`}>
+      <span title={title} className={`ds-label-s inline-flex min-h-6 max-w-full shrink-0 items-center gap-1 ${TONE_TEXT[tone]} ${className}`}>
         {icon && <Icon name={icon} size={16} />}
         {children}
       </span>
@@ -155,7 +155,7 @@ export function Tag({
   return (
     <span
       title={title}
-      className={`ds-label-s inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-fg-primary ${TAG_BG[tone]} ${className}`}
+      className={`ds-label-s inline-flex min-h-7 max-w-full shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-fg-primary ${TAG_BG[tone]} ${className}`}
     >
       {icon && <Icon name={icon} size={18} className={TONE_TEXT[tone]} />}
       {children}

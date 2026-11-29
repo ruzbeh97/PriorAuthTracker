@@ -1,7 +1,8 @@
-import { Fragment, useMemo, useState } from 'react';
-import { ArrowRight, ChevronRight, LayoutDashboard, Plus, Table2, type LucideIcon } from 'lucide-react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, ChevronRight, LayoutDashboard, PanelTop, Plus, Rows3, Table2, type LucideIcon } from 'lucide-react';
 import type { AuthRecord } from '../types';
 import { OPEN_CREATE_AUTH_EVENT } from '../components/CreateAuthDrawer';
+import { hasAgentEmblems, hasDraftingGroups, hasExtensionsDue, hasFullDay, usePrototypeVersion } from '../prototypeVersion';
 import AgentCharacter, { WaitingWaterCharacter, WritingFlameCharacter } from '../agent/AgentCharacter';
 import { criteriaWithRules, useAgent } from '../agent/agentStore';
 import {
@@ -26,10 +27,12 @@ import {
   needsYou,
   phaseNote,
   stageInfo,
+  filtersOf,
   stagesOf,
   statusLine,
   todayLine,
   waitingOnOthers,
+  withExtensionDue,
   type Actor,
   type AgentId,
   type DashboardView,
@@ -51,7 +54,7 @@ export function AgentViewSwitch({
   home = AGENTS_HOME,
   second,
 }: {
-  view: 'agents' | 'table';
+  view: 'agents' | 'second' | 'table';
   onChange: (view: 'agents' | 'table') => void;
   /** The home view's tab. The agents dashboard unless an edition opens on something else. */
   home?: { label: string; Icon: LucideIcon };
@@ -84,6 +87,42 @@ export function AgentViewSwitch({
   );
 }
 
+export type AgentListLayout = 'list' | 'page';
+
+const LIST_LAYOUTS: Array<{ id: AgentListLayout; label: string; Icon: LucideIcon }> = [
+  { id: 'list', label: 'List', Icon: Rows3 },
+  { id: 'page', label: 'Agent page', Icon: PanelTop },
+];
+
+/** How the agent list tab shows an agent: its expandable card, or the dashboard's page for it. */
+export function AgentListLayoutSwitch({
+  layout,
+  onChange,
+}: {
+  layout: AgentListLayout;
+  onChange: (layout: AgentListLayout) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label="Agent list layout" className="inline-flex h-8 shrink-0 items-center rounded-full border border-outline p-0.5">
+      {LIST_LAYOUTS.map(({ id, label, Icon }) => (
+        <button
+          key={id}
+          type="button"
+          role="radio"
+          aria-checked={layout === id}
+          onClick={() => onChange(id)}
+          className={`inline-flex h-[26px] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors ${
+            layout === id ? 'bg-[#e7eafd] text-primary' : 'text-text-secondary hover:text-text-primary'
+          }`}
+        >
+          <Icon className="h-3.5 w-3.5" strokeWidth={2} />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const OWNER_LABEL: Record<AgentId | 'you', string> = {
   drafting: AGENTS.drafting.name,
   response: AGENTS.response.name,
@@ -92,6 +131,7 @@ const OWNER_LABEL: Record<AgentId | 'you', string> = {
 
 /** Every open request by the step it is on, with who moves it through that step. */
 function Pipeline({ counts, onOpenAgent }: { counts: StageCounts; onOpenAgent: OpenAgent }) {
+  const grouped = hasDraftingGroups(usePrototypeVersion().version);
   return (
     <section aria-label="Requests by step" className={`flex items-stretch overflow-x-auto ${CARD}`}>
       {PHASES.map((phase, index) => {
@@ -112,7 +152,7 @@ function Pipeline({ counts, onOpenAgent }: { counts: StageCounts; onOpenAgent: O
                 <span className="text-[28px] leading-9 tabular-nums text-text-primary">{total}</span>
                 <span className="text-sm font-medium text-text-primary">{phase.title}</span>
               </span>
-              <span className="line-clamp-2 text-xs leading-4 text-text-secondary">{phaseNote(phase, counts)}</span>
+              <span className="line-clamp-2 text-xs leading-4 text-text-secondary">{phaseNote(phase, counts, grouped)}</span>
             </button>
           </Fragment>
         );
@@ -183,6 +223,7 @@ function AgentCard({
   character,
   onOpenAgent,
   onOpenRecord,
+  onSeeAll,
 }: {
   agent: AgentId;
   cases: AgentCase[];
@@ -190,10 +231,14 @@ function AgentCard({
   character: boolean;
   onOpenAgent: OpenAgent;
   onOpenRecord: OpenRecord;
+  /** Where "See all work" goes instead of the agent's page, for an edition with another view of the agents. */
+  onSeeAll?: (agent: AgentId) => void;
 }) {
   const { state } = useAgent();
   const profile = AGENTS[agent];
-  const stages = stagesOf(agent);
+  const { version } = usePrototypeVersion();
+  const stages = stagesOf(agent, hasExtensionsDue(version));
+  const filters = filtersOf(agent, hasExtensionsDue(version), hasDraftingGroups(version));
   // Approved and watched authorizations stay on the agent's page but are no longer work in progress.
   const open = stages.reduce(
     (sum, info) => (info.turn === 'done' || info.turn === 'watch' ? sum : sum + counts[info.stage]),
@@ -234,14 +279,14 @@ function AgentCard({
         ))}
 
       <ul className="flex flex-col px-2 py-2">
-        {stages.map((info) => {
-          const count = counts[info.stage];
+        {filters.map((info) => {
+          const count = info.stages.reduce((sum, stage) => sum + counts[stage], 0);
           return (
-            <li key={info.stage}>
+            <li key={info.id}>
               <button
                 type="button"
                 disabled={count === 0}
-                onClick={() => onOpenAgent(agent, [info.stage])}
+                onClick={() => onOpenAgent(agent, info.stages)}
                 className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left transition-colors enabled:hover:bg-[#f6f7ff]"
               >
                 <TurnDot turn={info.turn} agent={agent} active={count > 0} />
@@ -269,7 +314,7 @@ function AgentCard({
         <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">Today: {todayLine(cases, agent)}</span>
         <button
           type="button"
-          onClick={() => onOpenAgent(agent, null)}
+          onClick={() => (onSeeAll ? onSeeAll(agent) : onOpenAgent(agent, null))}
           className={`inline-flex shrink-0 items-center gap-1 ${TEXT_BUTTON}`}
         >
           See all work
@@ -281,9 +326,31 @@ function AgentCard({
 }
 
 /** The one pile that waits on the authorizer, with the agent that is asking on each row. */
+/** Agent 6's full day lists this many decisions before the list scrolls. */
+const ROWS_SHOWN = 8;
+
 function NeedsYouPanel({ cases, onOpenRecord }: { cases: AgentCase[]; onOpenRecord: OpenRecord }) {
   const { level, state } = useAgent();
   const waiting = needsYou(cases);
+  const capped = hasFullDay(usePrototypeVersion().version);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  // Rows run two or three lines, so the list is cut where the eighth row ends rather than at a fixed height.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const fit = () => {
+      const last = list.children[ROWS_SHOWN - 1];
+      list.style.maxHeight =
+        capped && last && list.children.length > ROWS_SHOWN
+          ? `${last.getBoundingClientRect().bottom - list.getBoundingClientRect().top + list.scrollTop}px`
+          : '';
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [capped, waiting.length]);
 
   return (
     <section
@@ -304,7 +371,7 @@ function NeedsYouPanel({ cases, onOpenRecord }: { cases: AgentCase[]; onOpenReco
           Nothing needs you. Drafts and payer decisions land here when an agent needs your call.
         </p>
       ) : (
-        <ul className="flex flex-col divide-y divide-outline">
+        <ul ref={listRef} className={`flex flex-col divide-y divide-outline ${capped ? 'overflow-y-auto overscroll-contain' : ''}`}>
           {waiting.map((agentCase) => {
             const chip = stageChip(agentCase);
             const { snapshot } = agentCase;
@@ -451,10 +518,22 @@ function ActivityPanel({
   );
 }
 
-function Home({ cases, onOpenAgent, onOpenRecord }: { cases: AgentCase[]; onOpenAgent: OpenAgent; onOpenRecord: OpenRecord }) {
+function Home({
+  cases,
+  onOpenAgent,
+  onOpenRecord,
+  onSeeAll,
+}: {
+  cases: AgentCase[];
+  onOpenAgent: OpenAgent;
+  onOpenRecord: OpenRecord;
+  onSeeAll?: (agent: AgentId) => void;
+}) {
   const { levels, state } = useAgent();
   const counts = useMemo(() => countByStage(cases), [cases]);
-  const character = levels && state.setup.showCharacter;
+  // Agent 6 draws its agents as marks, so its cards carry no characters.
+  const emblems = hasAgentEmblems(usePrototypeVersion().version);
+  const character = levels && state.setup.showCharacter && !emblems;
   const open = cases.length - counts.approved - counts.monitoring;
   const portalCount = state.setup.portals.length;
 
@@ -488,9 +567,14 @@ function Home({ cases, onOpenAgent, onOpenRecord }: { cases: AgentCase[]; onOpen
           character={character}
           onOpenAgent={onOpenAgent}
           onOpenRecord={onOpenRecord}
+          onSeeAll={onSeeAll}
         />
-        {/* Below three columns the decisions lead, with the two agents stacked beside them. */}
-        <div className="order-first flex min-w-0 flex-col gap-4 @min-[720px]:row-span-2 @min-[1000px]:order-none @min-[1000px]:row-span-1">
+        {/* Below three columns the decisions lead, with the two agents stacked beside them. Agent 6 leads with them at every width. */}
+        <div
+          className={`order-first flex min-w-0 flex-col gap-4 @min-[720px]:row-span-2 @min-[1000px]:row-span-1 ${
+            emblems ? '' : '@min-[1000px]:order-none'
+          }`}
+        >
           <NeedsYouPanel cases={cases} onOpenRecord={onOpenRecord} />
           <WaitingPanel cases={cases} onOpenRecord={onOpenRecord} />
         </div>
@@ -501,6 +585,7 @@ function Home({ cases, onOpenAgent, onOpenRecord }: { cases: AgentCase[]; onOpen
           character={character}
           onOpenAgent={onOpenAgent}
           onOpenRecord={onOpenRecord}
+          onSeeAll={onSeeAll}
         />
         <ActivityPanel
           cases={cases}
@@ -545,17 +630,31 @@ export default function AgentDashboard({
   view,
   onViewChange,
   onOpenRecord,
+  second,
+  onSeeAll,
+  listLayoutSwitch,
 }: {
   /** Authorizations on the tracker. The agents' requests for these are what the dashboard counts. */
   records: AuthRecord[];
   view: DashboardView;
   onViewChange: (view: DashboardView) => void;
   onOpenRecord: OpenRecord;
+  /** Another home view offered beside the dashboard, for an edition that has one. */
+  second?: { label: string; Icon: LucideIcon; onSelect: () => void };
+  onSeeAll?: (agent: AgentId) => void;
+  /** Set where the agent's page is shown as the second view's layout, which puts that tab on and its switch beside it. */
+  listLayoutSwitch?: ReactNode;
 }) {
   const { on, level, levels, state, actions } = useAgent();
+  const extensionsDue = hasExtensionsDue(usePrototypeVersion().version);
   const cases = useMemo(
-    () => records.flatMap((record) => (state.cases[record.id] ? [state.cases[record.id]] : [])),
-    [records, state.cases],
+    () =>
+      records.flatMap((record) => {
+        const agentCase = state.cases[record.id];
+        if (!agentCase) return [];
+        return [extensionsDue ? withExtensionDue(agentCase, record) : agentCase];
+      }),
+    [records, state.cases, extensionsDue],
   );
   const openAgent: OpenAgent = (agent, stages) =>
     onViewChange({ kind: 'agent', agent, stages, selected: null, tab: 'requests' });
@@ -564,7 +663,12 @@ export default function AgentDashboard({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-outline bg-[#fafbfe]">
       <header className="flex shrink-0 flex-wrap items-center gap-2.5 border-b border-outline bg-white px-4 py-2.5">
         {/* From an agent's page, "Agents" goes back to the dashboard. */}
-        <AgentViewSwitch view="agents" onChange={(next) => onViewChange({ kind: next === 'table' ? 'table' : 'home' })} />
+        <AgentViewSwitch
+          view={listLayoutSwitch ? 'second' : 'agents'}
+          second={second}
+          onChange={(next) => onViewChange({ kind: next === 'table' ? 'table' : 'home' })}
+        />
+        {listLayoutSwitch}
         <span className="flex-1" />
         {on && (
           <>
@@ -608,12 +712,13 @@ export default function AgentDashboard({
           <AgentDetail
             key={view.agent}
             cases={cases}
+            records={records}
             view={view}
             onViewChange={onViewChange}
             onOpenRecord={onOpenRecord}
           />
         ) : (
-          <Home cases={cases} onOpenAgent={openAgent} onOpenRecord={onOpenRecord} />
+          <Home cases={cases} onOpenAgent={openAgent} onOpenRecord={onOpenRecord} onSeeAll={onSeeAll} />
         )}
       </QueryContainer>
     </div>

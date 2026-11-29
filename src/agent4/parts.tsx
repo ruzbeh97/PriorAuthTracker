@@ -105,7 +105,7 @@ export function TodayStatusCell({ record }: { record: AuthRecord }) {
   const { state, level, proactive } = useAgent();
   const agentCase = state.cases[record.id];
   const item = agentCase ? attentionFor(record, agentCase, state, level, proactive) : null;
-  if (!item || item.section === 'track') return <AgentStatusCell recordId={record.id} />;
+  if (!item || item.section === 'track') return <AgentStatusCell record={record} />;
   const now = item.section === 'now';
   return (
     <div className="flex w-[218px] items-center gap-2" title={item.headline}>

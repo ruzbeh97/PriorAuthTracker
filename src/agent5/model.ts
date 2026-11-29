@@ -14,7 +14,7 @@ export const MARK_COLORS: [string, string, string, string] = ['#c27023', '#2a995
 /** Whose move a request is. The first four are the tracker's piles, and the last holds approvals the agent only watches. */
 export type GroupId = 'needs-you' | 'working' | 'waiting-others' | 'resolved' | 'watching';
 
-export type GroupTone = 'amber' | 'blue' | 'grey' | 'green' | 'plain';
+export type GroupTone = 'amber' | 'blue' | 'violet' | 'grey' | 'green' | 'plain';
 
 export interface GroupInfo {
   id: GroupId;
@@ -52,12 +52,36 @@ export const GROUPS: GroupInfo[] = [
   },
 ];
 
-export function groupOf(stage: AgentStage): GroupId {
-  return bucketFor(stage) ?? 'watching';
+/** `agent6` folds the approvals the agent only watches into "Agent working". */
+export function groupOf(stage: AgentStage, agent6 = false): GroupId {
+  return bucketFor(stage) ?? (agent6 ? 'working' : 'watching');
 }
 
-export function groupsOf(agent: AgentId): GroupInfo[] {
-  return GROUPS.filter((group) => group.sub[agent] !== undefined);
+/** Agent 6's wording: the drafting agent's decisions include extensions, and a task can go out to anyone. */
+const AGENT6_SUB: Partial<Record<GroupId, Partial<Record<AgentId, string>>>> = {
+  working: { response: 'Checking on payer response and tracking active approvals' },
+  'needs-you': { drafting: 'Drafts to review, stopped submissions and extensions due' },
+  'waiting-others': { response: 'Tasks out to providers and others' },
+};
+
+/** Agent 6's colours: blue for your decisions, violet where the agent works, and amber where others hold the request. */
+const AGENT6_TONE: Partial<Record<GroupId, GroupTone>> = {
+  'needs-you': 'blue',
+  working: 'violet',
+  'waiting-others': 'amber',
+};
+
+/** Agent 6 names the response agent's approved group the way its dashboard does. */
+const AGENT6_LABEL: Partial<Record<GroupId, string>> = { resolved: 'Approved with next steps' };
+
+export function groupsOf(agent: AgentId, agent6 = false): GroupInfo[] {
+  const groups = GROUPS.filter((group) => group.sub[agent] !== undefined);
+  if (!agent6) return groups;
+  return groups.filter((group) => group.id !== 'watching').map((group) => {
+    const sub = AGENT6_SUB[group.id]?.[agent];
+    const named = { ...group, label: AGENT6_LABEL[group.id] ?? group.label, tone: AGENT6_TONE[group.id] ?? group.tone };
+    return sub ? { ...named, sub: { ...group.sub, [agent]: sub } } : named;
+  });
 }
 
 /** A request with the authorization it belongs to, which is what one table row shows. */
@@ -66,12 +90,18 @@ export interface Row {
   agentCase: AgentCase;
 }
 
-const URGENCY: Partial<Record<AgentStage, number>> = { blocked: 0, denied: 1, confirm_update: 2, draft_ready: 3 };
+const URGENCY: Partial<Record<AgentStage, number>> = {
+  blocked: 0,
+  denied: 1,
+  confirm_update: 2,
+  extension_due: 3,
+  draft_ready: 4,
+};
 
 /** One agent's rows in one group: the most pressing first where they wait on the authorizer, then the newest. */
-export function rowsIn(rows: Row[], agent: AgentId, group: GroupId): Row[] {
+export function rowsIn(rows: Row[], agent: AgentId, group: GroupId, agent6 = false): Row[] {
   return rows
-    .filter(({ agentCase }) => stageInfo(agentCase.stage).agent === agent && groupOf(agentCase.stage) === group)
+    .filter(({ agentCase }) => stageInfo(agentCase.stage).agent === agent && groupOf(agentCase.stage, agent6) === group)
     .sort(
       (a, b) =>
         (URGENCY[a.agentCase.stage] ?? 9) - (URGENCY[b.agentCase.stage] ?? 9) ||

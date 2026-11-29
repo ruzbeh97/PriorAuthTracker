@@ -164,6 +164,7 @@ export function initialAgentState(): AgentState {
     filter: null,
     epoch: 0,
     busyDay: false,
+    busyFull: false,
   };
 }
 
@@ -175,7 +176,7 @@ export type AgentAction =
   | { type: 'tutorial/start' }
   | { type: 'tutorial/step'; step: number }
   | { type: 'tutorial/end' }
-  | { type: 'demo/busy-day'; on: boolean }
+  | { type: 'demo/busy-day'; on: boolean; full?: boolean }
   | { type: 'cases/ensure'; records: AuthRecord[]; now: string }
   | { type: 'cases/observe'; visits: Record<string, string | null> }
   | {
@@ -904,17 +905,21 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         epoch: state.epoch + 1,
         // The tour follows one request through the standard day, so a busy day ends with the reseed.
         busyDay: false,
+        busyFull: false,
       };
     }
 
     case 'demo/busy-day': {
-      if (action.on === state.busyDay) return state;
-      if (action.on) {
-        const seed = busyDaySeed();
+      const full = action.on && !!action.full;
+      if (action.on === state.busyDay && full === state.busyFull) return state;
+      // A fuller day only adds to a busy day already on. Going back to the plain one starts from off.
+      if (action.on && !(state.busyFull && !full)) {
+        const seed = busyDaySeed(full);
         const fresh = seed.cases.filter((entry) => !state.cases[entry.recordId]);
         return {
           ...state,
           busyDay: true,
+          busyFull: full,
           cases: { ...state.cases, ...Object.fromEntries(fresh.map((entry) => [entry.recordId, entry])) },
           messages: [...seed.messages.filter((message) => !state.messages.some((entry) => entry.id === message.id)), ...state.messages],
           smsDrafts: { ...seed.smsDrafts, ...state.smsDrafts },
@@ -932,6 +937,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       return {
         ...state,
         busyDay: false,
+        busyFull: false,
         cases: keep(state.cases, (recordId) => isBusyRecord(recordId)),
         messages,
         smsDrafts: keep(state.smsDrafts, (_patient, draft) => isBusyRecord(draft.recordId)),
