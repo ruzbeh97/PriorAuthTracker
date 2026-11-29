@@ -2,7 +2,7 @@ import type { AuthRecord } from '../types';
 import type { AgentCase, AgentLevel, AgentState } from '../agent/types';
 import { bookedVisits } from '../agent4/schedule';
 import type { Tone } from '../afd/ui';
-import { inScope, needsYou, plural, stateTone, workItems, type Lane, type Scope, type WorkItem } from '../afd/work';
+import { inScope, plural, stateTone, workItems, type Lane, type Scope, type WorkItem } from '../afd/work';
 
 /**
  * Agent 4.2's reading of the work. It is Agent 4.1's, with three things the design review asked
@@ -171,25 +171,24 @@ export interface Queue {
   /** Expired authorizations in scope with nothing booked. The agents hold no request for these. */
   ended: AuthRecord[];
   counts: Counts;
-  /** How many need the authorizer under each scope, for the scope switch. */
-  scopeCounts: Record<Scope, number>;
 }
 
 /** The work as one page sees it. Today, Measures, and All Authorizations all read this, so their counts cannot differ. */
-export function queueFor(records: AuthRecord[], state: AgentState, level: AgentLevel, scope: Scope): Queue {
+export function queueFor(records: AuthRecord[], state: AgentState, level: AgentLevel, scope: Scope, keep: string | null = null): Queue {
   const everyone = queueOf(records, state, level);
-  const items = everyone.filter((item) => inScope(item.record, scope));
+  // The request on screen stays listed even if it is someone else's, so it can be read where it is opened.
+  // The tour follows one request that may be someone else's, so while it runs every request is listed.
+  const listed = (record: AuthRecord) => state.tutorial.active || inScope(record, scope);
+  const mine = everyone.filter((item) => listed(item.record));
+  const items = keep ? everyone.filter((item) => item.id === keep || listed(item.record)) : mine;
   const ended = records.filter(
-    (record) => record.status === 'Expired' && !state.cases[record.id] && bookedVisits(record).length === 0 && inScope(record, scope),
+    (record) => record.status === 'Expired' && !state.cases[record.id] && bookedVisits(record).length === 0 && listed(record),
   );
   return {
     everyone,
     items,
     ended,
-    counts: countsOf(items, ended.length),
-    scopeCounts: Object.fromEntries(
-      (['mine', 'team', 'all'] as Scope[]).map((entry) => [entry, needsYou(everyone.filter((item) => inScope(item.record, entry))).length]),
-    ) as Record<Scope, number>,
+    counts: countsOf(mine, ended.length),
   };
 }
 

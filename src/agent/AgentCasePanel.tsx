@@ -1006,7 +1006,7 @@ export function ActivityLog({ agentCase, defaultOpen = false }: { agentCase: Age
       </button>
       {open && (
         <ol className="mt-2 flex flex-col gap-1.5">
-          {agentCase.events.map((entry) => (
+          {[...agentCase.events].reverse().map((entry) => (
             <li key={entry.id} className="flex items-start gap-2">
               <span
                 className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${entry.byUser ? 'bg-text-primary' : 'bg-primary'}`}

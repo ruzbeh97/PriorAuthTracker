@@ -50,7 +50,8 @@ export default function RowPanel({
   const criteria = criteriaWithRules(agentCase, state.setup.payerRules);
   const met = criteria.filter((entry) => entry.met).length;
   const source = agentCase.sourceId ? state.messages.find((message) => message.id === agentCase.sourceId) : undefined;
-  const events = agentCase.events.filter(isLogEvent);
+  // Newest first.
+  const events = agentCase.events.filter(isLogEvent).reverse();
   const portal = portalById(agentCase.portalId).name;
 
   // Opening a request, or its move to another group, should not leave its steps below the fold.

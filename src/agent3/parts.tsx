@@ -99,6 +99,8 @@ export function FeedRow({
           )}
         </p>
         <p className="flex items-center gap-1.5 text-xs leading-4 text-text-secondary">
+          <span className="shrink-0 font-medium text-text-primary">{ACTOR_LABEL[item.actor]}</span>
+          <span aria-hidden="true">·</span>
           {showRequest &&
             (only ? (
               <button

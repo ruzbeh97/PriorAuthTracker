@@ -19,7 +19,8 @@ import {
   sendsUnreviewed,
   type AgentActions,
 } from './agentStore';
-import { AGENT_NAME, authDate } from './scripts';
+import { stageInfo } from '../agent3/model';
+import { AGENT_NAMES, authDate } from './scripts';
 
 const SMS_REPLY_DELAY = 4500;
 const TOAST_DURATION = 8000;
@@ -137,7 +138,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           name: task.name,
           assignedTo: task.assignedTo,
           assigneeKind: 'person',
-          assignedBy: AGENT_NAME,
+          assignedBy: AGENT_NAMES[stageInfo(agentCase.stage).agent],
           patient: agentCase.snapshot.patientName,
           priority: 'High',
           status: 'Not Started',

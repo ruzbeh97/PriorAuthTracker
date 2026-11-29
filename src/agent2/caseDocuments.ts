@@ -1,6 +1,6 @@
 import type { AuthRecord } from '../types';
 import type { AgentCase, Criterion } from '../agent/types';
-import { AGENT_NAME, portalById } from '../agent/scripts';
+import { AGENT_NAMES, portalById } from '../agent/scripts';
 import { clinicalProfile, daysFromToday, memberIdFor, npiFor, type ClinicalProfile } from '../cart/clinical';
 import { documentsFor, uploadedDocument, type PacketDocument } from '../cart/documents';
 
@@ -85,7 +85,7 @@ function requestForm(record: AuthRecord, agentCase: AgentCase, profile: Clinical
     group: 'Attachments',
     title: label,
     date: today,
-    source: `Drafted by ${AGENT_NAME} for ${portal}`,
+    source: `Drafted by ${AGENT_NAMES.drafting} for ${portal}`,
     pages: 2,
     meets: [],
     preview: {
@@ -116,8 +116,8 @@ function requestForm(record: AuthRecord, agentCase: AgentCase, profile: Clinical
         { heading: 'Enclosures', lines: enclosures.length ? enclosures : ['None'] },
       ],
       signature: submitted
-        ? `Submitted to ${portal} by ${AGENT_NAME}. Reference ${agentCase.reference}.`
-        : `Drafted by ${AGENT_NAME} on ${today}. Nothing is sent until you approve.`,
+        ? `Submitted to ${portal} by ${AGENT_NAMES.drafting}. Reference ${agentCase.reference}.`
+        : `Drafted by ${AGENT_NAMES.drafting} on ${today}. Nothing is sent until you approve.`,
     },
   };
 }
@@ -130,7 +130,7 @@ function appealLetter(record: AuthRecord, agentCase: AgentCase, label: string): 
     group: 'Attachments',
     title: label,
     date: today,
-    source: `Drafted by ${AGENT_NAME} for ${agentCase.snapshot.provider}`,
+    source: `Drafted by ${AGENT_NAMES.drafting} for ${agentCase.snapshot.provider}`,
     pages: 1,
     meets: [],
     preview: {
@@ -152,7 +152,7 @@ function appealLetter(record: AuthRecord, agentCase: AgentCase, label: string): 
         },
         { heading: 'Enclosed', lines: enclosures.length ? enclosures : ['Supporting records'] },
       ],
-      signature: `Prepared by ${AGENT_NAME} for signature by ${agentCase.snapshot.provider}`,
+      signature: `Prepared by ${AGENT_NAMES.drafting} for signature by ${agentCase.snapshot.provider}`,
     },
   };
 }

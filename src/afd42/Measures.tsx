@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { ScopeSwitch } from '../afd/Shell';
 import { ScoreCard, Tag } from '../afd/ui';
 import { AGENT_TITLE, SCOPES, duration, exposure, measuresOf, percent, plural, type Scope } from '../afd/work';
 import { Owner } from './parts';
@@ -30,8 +29,8 @@ const CELL = 'ds-body-s h-9 border-b border-ds-line px-3 text-fg-primary';
  * names, where the work is sitting, and whose decisions are waiting. It is kept off Today, which is
  * for doing the work. Its counts are the same ones Today and the table show.
  */
-export function Measures({ queue, scope, onScope }: { queue: Queue; scope: Scope; onScope: (scope: Scope) => void }) {
-  const { items, counts, scopeCounts } = queue;
+export function Measures({ queue, scope }: { queue: Queue; scope: Scope }) {
+  const { items, counts } = queue;
   const open = exposure(items);
   const measures = useMemo(() => measuresOf(items.map((item) => item.agentCase)), [items]);
   const time = measures.timeToSubmit === null ? null : duration(measures.timeToSubmit);
@@ -57,10 +56,9 @@ export function Measures({ queue, scope, onScope }: { queue: Queue; scope: Scope
             <h1 className="ds-h3 text-fg-primary">Measures</h1>
             <p className="ds-body-m max-w-[72ch] text-fg-secondary">
               How the work is going, for whoever runs the team. These count{' '}
-              {scope === 'all' ? 'every authorization' : `the authorizations under ${SCOPE_NAME[scope]}`} the agents hold.
+              {scope === 'all' ? 'every authorization' : scope === 'mine' ? 'your authorizations' : `the authorizations under ${SCOPE_NAME[scope]}`} the agents hold.
             </p>
           </div>
-          <ScopeSwitch scope={scope} counts={scopeCounts} onChange={onScope} />
         </header>
 
         <div className="grid grid-cols-1 gap-3 @min-[640px]:grid-cols-2 @min-[1100px]:grid-cols-5">

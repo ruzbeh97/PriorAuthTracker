@@ -164,7 +164,7 @@ function VersionOption({
 }
 
 /**
- * A demo control for Agent 4.2: a day with about 25 decisions instead of 7, to see how the queue
+ * A demo control for Agent 4.2: a day with about 22 decisions instead of 4, to see how the queue
  * holds up. It sits with the version picker because, like the version, it is about the prototype
  * and not something the product would offer.
  */
@@ -190,7 +190,7 @@ function BusyDaySwitch() {
           </span>
         </button>
         <label htmlFor="busy-day-switch" className={`text-[13px] text-shell-fg ${blocked ? '' : 'cursor-pointer'}`}>
-          Busy day (25 decisions)
+          Busy day (22 decisions)
         </label>
       </div>
       <p id="busy-day-hint" className="text-xs leading-4 text-shell-fg-muted">

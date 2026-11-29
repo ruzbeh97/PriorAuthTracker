@@ -1,5 +1,5 @@
 import type { AuthRecord, NoteEntry, TimelineEntry } from '../types';
-import { AGENT_NAME } from './scripts';
+import { AGENT_NAMES } from './scripts';
 import type { RecordUpdate } from './types';
 
 /**
@@ -18,11 +18,11 @@ export function applyAgentUpdates(records: AuthRecord[], updates: RecordUpdate[]
       if (!update.note) continue;
       const noteId = `agent-n-${update.id}`;
       if (next.notes.some((note) => note.id === noteId)) continue;
-      const note: NoteEntry = { id: noteId, text: update.note, author: AGENT_NAME, timestamp: update.at };
+      const note: NoteEntry = { id: noteId, text: update.note, author: AGENT_NAMES[update.by ?? 'response'], timestamp: update.at };
       const entry: TimelineEntry = {
         id: `agent-tl-${update.id}`,
         timestamp: update.at,
-        author: AGENT_NAME,
+        author: AGENT_NAMES[update.by ?? 'response'],
         action: { kind: 'note_added', text: update.note },
       };
       next = { ...next, notes: [...next.notes, note], timeline: [...(next.timeline ?? []), entry] };

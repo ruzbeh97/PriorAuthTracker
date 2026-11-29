@@ -46,6 +46,13 @@ export const LANES: Record<Lane, { title: string; note: string }> = {
 /** The agents' names as a heading or a label says them. */
 export const AGENT_TITLE: Record<AgentId, string> = { drafting: 'Drafting Agent', response: 'Payer Response Agent' };
 
+/** Who did something, by name: one of the two agents, the authorizer, or someone outside the team. */
+export function actorTitle(actor: AgentId | 'you' | 'others'): string {
+  if (actor === 'you') return 'You';
+  if (actor === 'others') return 'Provider or Patient';
+  return AGENT_TITLE[actor];
+}
+
 export interface WorkItem extends AttentionItem {
   lane: Lane;
   /** The agent holding the request. */

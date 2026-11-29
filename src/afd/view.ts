@@ -28,7 +28,7 @@ export interface AfdView {
 }
 
 export const INITIAL_AFD_VIEW: AfdView = {
-  scope: 'all',
+  scope: 'mine',
   open: null,
   done: {},
   trackOpen: false,

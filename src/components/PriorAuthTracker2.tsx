@@ -49,7 +49,7 @@ import { CaseBrief, CaseStatus } from '../afd/CaseBrief';
 import AfdConsole from '../afd/Console';
 import AfdToday from '../afd/Today';
 import { INITIAL_AFD_VIEW, markDone as markAfdDone, type AfdView } from '../afd/view';
-import { inScope, workItems } from '../afd/work';
+import { workItems } from '../afd/work';
 import { reviewedRecords } from '../afd42/demo';
 import AfdReviewedPage from '../afd42/Page';
 import { Owners } from '../afd42/parts';
@@ -827,17 +827,15 @@ export default function PriorAuthTracker2({
     if (agentFocus) {
       const { recordId } = agentFocus;
       if (afdInPlace && agentCases[recordId]) {
-        // A request opens where it is listed, with what it needs spelled out. If the list is narrowed
-        // to someone else's work, it widens to show this one.
+        // A request opens where it is listed, with what it needs spelled out. It stays on screen while it
+        // is open even when it is someone else's.
         if (selectedRecordId !== recordId) {
           setSelectedRecordId(null);
           setDashboardView({ kind: 'home' });
         }
-        const focused = records.find((record) => record.id === recordId);
         setAfdView((before) => ({
           ...before,
           open: recordId,
-          scope: focused && inScope(focused, before.scope) ? before.scope : 'all',
           // Agent 4.2's Measures tab lists no requests, so one that is asked for opens beside Today's list.
           tab: fixes && before.tab === 'measures' ? 'today' : before.tab,
           spot: fixes ? null : before.spot,

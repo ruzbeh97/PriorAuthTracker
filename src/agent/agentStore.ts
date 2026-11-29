@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import type { AuthRecord } from '../types';
 import type { UploadedFile } from '../cart/documents';
 import {
-  AGENT_NAME,
+  AGENT_NAMES,
   CLINIC,
   DEFAULT_AGENTS,
   PACKET_DOCUMENTS,
@@ -326,6 +326,7 @@ function stopSubmitting(state: AgentState, current: AgentCase, issue: PortalIssu
     };
     const noted = pushUpdate(withCase(state, paused), {
       id: `agent-${uid}-stopped`,
+      by: 'drafting',
       recordId: current.recordId,
       patch: {},
       note: `Submission to ${portal} paused: ${payerName} requires a ${issue.measure} at the initial evaluation and the chart has none. Saved as a draft in ${portal}. Nothing was submitted. Waiting for the score.`,
@@ -353,6 +354,7 @@ function stopSubmitting(state: AgentState, current: AgentCase, issue: PortalIssu
   };
   const withNote = pushUpdate(withCase(state, next), {
     id: `agent-${uid}-stopped`,
+      by: 'drafting',
     recordId: current.recordId,
     patch: {},
     note: `Submission to ${portal} stopped: no active coverage for member ID ${issue.triedId}. A name and date of birth search found ${issue.foundId} (${issue.foundPlan}, from ${issue.coverageStart}). Nothing was submitted. Waiting for someone to confirm the member ID.`,
@@ -397,6 +399,7 @@ function resubmitWithMember(
   };
   return pushUpdate(withCase(state, next), {
     id: `agent-${uid}-member`,
+      by: 'drafting',
     recordId: current.recordId,
     patch: { memberId: id },
     note: `Member ID changed from ${issue?.triedId ?? 'the ID on file'} to ${id}. ${again ? 'Resubmitting' : 'Submitting'} to ${portal}.`,
@@ -442,6 +445,7 @@ function resubmitWithAnswer(
   };
   return pushUpdate(withCase(state, next), {
     id: `agent-${uid}-answer`,
+      by: 'drafting',
     recordId: current.recordId,
     patch: {},
     note: `${issue.measure} answered: ${answer} (${source}). ${again ? 'Finishing the saved draft in' : 'Submitting to'} ${portal}.`,
@@ -593,6 +597,7 @@ function finishSubmitting(state: AgentState, current: AgentCase, now: string, ui
   };
   return pushUpdate(withCase(state, next), {
     id: `agent-${uid}-submitted`,
+      by: 'drafting',
     recordId: current.recordId,
     // An extension is asked for while the approval is still in use, so the record stays Authorized.
     patch: extension ? {} : { state: 'Auth Requested' },
@@ -661,7 +666,7 @@ function settleExtension(
       recordId: read.recordId,
       patientName,
       threadId: patientName,
-      author: AGENT_NAME,
+      author: AGENT_NAMES.response,
     };
     result = { ...result, messages: [...result.messages, message] };
   } else if (asked) {
@@ -711,7 +716,7 @@ function noticePatient(state: AgentState, next: AgentCase, now: string, uid: str
     recordId: next.recordId,
     patientName,
     threadId: patientName,
-    author: AGENT_NAME,
+    author: AGENT_NAMES.response,
   };
   return withCase(
     {
@@ -995,6 +1000,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         said = `You confirmed member ID ${memberId} and approved the ${what}`;
         result = pushUpdate(result, {
           id: `agent-${action.uid}-member`,
+      by: 'drafting',
           recordId: current.recordId,
           patch: { memberId },
           note: `Member ID changed from ${issue.triedId} to ${memberId} before submitting to ${portalById(current.portalId).name}.`,
@@ -1105,6 +1111,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       return action.recordNote
         ? pushUpdate(result, {
             id: `agent-${action.uid}-delegated`,
+      by: 'drafting',
             recordId: current.recordId,
             patch: {},
             note: action.recordNote,
@@ -1252,6 +1259,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       };
       return pushUpdate(withCase(state, next), {
         id: `agent-${action.uid}-self-submitted`,
+      by: 'drafting',
         recordId: current.recordId,
         patch: extension ? {} : { state: 'Auth Requested' },
         note: `${extension ? 'Extension request submitted' : 'Submitted'} to ${portal} by the authorizer. Reference ${reference}.`,
@@ -1491,6 +1499,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       };
       return pushUpdate(withCase(state, next), {
         id: `agent-${action.uid}-ready`,
+      by: 'drafting',
         recordId: current.recordId,
         patch: { state: 'Ready To Schedule' },
         note: `${first} confirmed by text. Ready to schedule.`,
@@ -1618,6 +1627,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         if (moved) {
           next = pushUpdate(next, {
             id: `agent-${action.uid}-ready`,
+      by: 'drafting',
             recordId: linked.recordId,
             patch: { state: 'Ready To Schedule' },
             note: `${firstName(action.threadId)} confirmed by text. Ready to schedule.`,

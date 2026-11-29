@@ -43,7 +43,7 @@ export default function Page({
   renderAssignee: (record: AuthRecord) => ReactNode;
 }) {
   const { on, level, state } = useAgent();
-  const queue = useMemo(() => queueFor(records, state, level, view.scope), [records, state, level, view.scope]);
+  const queue = useMemo(() => queueFor(records, state, level, view.scope, view.open), [records, state, level, view.scope, view.open]);
   const rows = useMemo(() => placedRows(queue.items, view), [queue.items, view]);
   const current = rows.find((row) => row.item.id === view.open) ?? null;
   const next = nextOpen(rows, current?.item.id ?? null);
@@ -54,7 +54,7 @@ export default function Page({
   // The tour follows one request through Today, which has to be on the list whoever it is assigned to.
   const tourStart = state.tutorial.active && state.tutorial.step === 2;
   useEffect(() => {
-    if (tourStart) onViewChange((before) => ({ ...before, tab: 'today', scope: 'all', open: null, spot: null }));
+    if (tourStart) onViewChange((before) => ({ ...before, tab: 'today', open: null, spot: null }));
   }, [tourStart, onViewChange]);
 
   const open = (id: string | null) =>
@@ -92,7 +92,7 @@ export default function Page({
             risk, and do the work you hand them.
           </Welcome>
         ) : view.tab === 'measures' ? (
-          <Measures queue={queue} scope={view.scope} onScope={(scope) => onViewChange((before) => ({ ...before, scope, open: null, spot: null }))} />
+          <Measures queue={queue} scope={view.scope} />
         ) : view.tab === 'table' ? (
           <>
             {/* Below two columns the table gives way to the item that is open. */}
@@ -131,7 +131,6 @@ export default function Page({
                 rows={rows}
                 counts={queue.counts}
                 view={view}
-                scopeCounts={queue.scopeCounts}
                 onView={onViewChange}
                 onOpen={open}
                 onActed={acted}

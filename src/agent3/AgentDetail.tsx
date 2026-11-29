@@ -60,7 +60,8 @@ function RequestProgress({ agentCase, onOpenRecord }: { agentCase: AgentCase; on
   const met = criteria.filter((row) => row.met).length;
   const chip = stageChip(agentCase);
   const yours = stageInfo(agentCase.stage).turn === 'you';
-  const events = agentCase.events.filter(isLogEvent);
+  // Newest first.
+  const events = agentCase.events.filter(isLogEvent).reverse();
   const sessions = agentCase.recordings?.length ?? 0;
 
   return (

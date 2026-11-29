@@ -289,7 +289,7 @@ function atRisk(): Seeded[] {
     service: 'arthroscopy',
     provider: 'Marcus Hale MD',
     facility: 'Hale Orthopedics',
-    assignedTo: 'Emma Smith',
+    assignedTo: 'Jaime Mandela',
   };
   const lenaFax = 'msg-busy-1-fax';
   const samuel: Person = {
@@ -312,7 +312,7 @@ function atRisk(): Seeded[] {
     service: 'ot',
     provider: 'Sarah Adams',
     facility: 'Riverside Clinic',
-    assignedTo: 'Emma Smith',
+    assignedTo: 'Jaime Mandela',
   };
   const walter: Person = {
     number: 4,
@@ -334,7 +334,7 @@ function atRisk(): Seeded[] {
     service: 'slp',
     provider: 'Dr. Li',
     facility: 'Westside Rehab',
-    assignedTo: 'Jake Pellegrini',
+    assignedTo: 'Jaime Mandela',
   };
 
   return [
@@ -474,7 +474,7 @@ function readyToFinish(): Seeded[] {
         service: 'knee-mri',
         provider: 'Dana Whitfield PA-C',
         facility: 'Riverside Imaging',
-        assignedTo: 'Unassigned',
+        assignedTo: 'Jaime Mandela',
       },
       rows: KNEE_MRI_ROWS('11/19', '11/04'),
       packet: ['Visit note 11/19', 'PT progress summary', 'X-ray report 11/04'],
@@ -506,7 +506,7 @@ function readyToFinish(): Seeded[] {
         service: 'injection',
         provider: 'Marcus Hale MD',
         facility: 'MAIN OFFICE',
-        assignedTo: 'Jake Pellegrini',
+        assignedTo: 'Jaime Mandela',
       },
       rows: INJECTION_ROWS('11/20', '10/23'),
       packet: ['Visit note 11/20', 'Visit note 10/23'],
@@ -522,7 +522,7 @@ function readyToFinish(): Seeded[] {
         service: 'knee-mri',
         provider: 'Dana Whitfield PA-C',
         facility: 'Riverside Imaging',
-        assignedTo: 'Emma Smith',
+        assignedTo: 'Jaime Mandela',
       },
       rows: KNEE_MRI_ROWS('11/24', '11/11'),
       packet: ['Visit note 11/24', 'PT progress summary', 'X-ray report 11/11'],
@@ -574,7 +574,7 @@ function readyToFinish(): Seeded[] {
         service: 'labs',
         provider: 'Dana Whitfield PA-C',
         facility: 'Athelas Core Lab',
-        assignedTo: 'Emma Smith',
+        assignedTo: 'Jaime Mandela',
       },
       rows: [
         ['Orders signed by the ordering provider', 'Signed orders · Dana Whitfield PA-C'],
@@ -595,7 +595,7 @@ function readyToFinish(): Seeded[] {
     service: 'ot',
     provider: 'Dr. Li',
     facility: 'Westside Rehab',
-    assignedTo: 'Emma Smith',
+    assignedTo: 'Jaime Mandela',
   };
   const arjun: Person = {
     number: 14,
@@ -628,7 +628,7 @@ function readyToFinish(): Seeded[] {
     service: 'knee-mri',
     provider: 'Dana Whitfield PA-C',
     facility: 'Riverside Imaging',
-    assignedTo: 'Emma Smith',
+    assignedTo: 'Jaime Mandela',
   };
   const noor: Person = {
     number: 17,
@@ -650,7 +650,7 @@ function readyToFinish(): Seeded[] {
     service: 'injection',
     provider: 'Marcus Hale MD',
     facility: 'MAIN OFFICE',
-    assignedTo: 'Jake Pellegrini',
+    assignedTo: 'Jaime Mandela',
   };
 
   const therapyDraft = (person: Person, minutes: number): AgentCase => {

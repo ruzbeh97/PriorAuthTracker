@@ -21,7 +21,7 @@ import { LEVEL_STEP, formatWhen, levelName } from '../agent/scripts';
 import type { AgentLevel } from '../agent/types';
 import { AgentMark } from '../agent/ui';
 import { AgentViewSwitch } from '../agent3/AgentDashboard';
-import { buildFeed, patientList } from '../agent3/model';
+import { ACTOR_LABEL, buildFeed, patientList } from '../agent3/model';
 import QueryContainer from '../agent3/QueryContainer';
 import { CURRENT_USER } from '../tasks';
 import { TRACK_GROUPS, attentionItems, digest, type AttentionItem } from './attention';
@@ -226,7 +226,7 @@ function AttentionList({
       </button>
 
       <section data-tour="agent-card-needs-you" aria-label="Needs you now">
-        <SectionHeading title="Needs you now" count={counts.now} note={doneNote(now, 'Most pressing first')} />
+        <SectionHeading title="Needs you now" count={counts.now} note={doneNote(now, '')} />
         {now.length === 0 ? (
           <p className="px-4 py-2 text-[13px] leading-5 text-text-secondary">
             Nothing needs you right now. Drafts, payer answers, and anything at risk land here.
@@ -501,6 +501,8 @@ function Briefing({
                         )}
                       </span>
                       <span className="flex items-center gap-1.5 text-xs leading-4 text-text-secondary">
+                        <span className="shrink-0 font-medium text-text-primary">{ACTOR_LABEL[entry.actor]}</span>
+                        <span aria-hidden="true">·</span>
                         {only ? (
                           <button
                             type="button"

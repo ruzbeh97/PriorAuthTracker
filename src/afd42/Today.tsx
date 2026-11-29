@@ -4,11 +4,11 @@ import { LEVEL_STEP, firstName, levelName } from '../agent/scripts';
 import type { AgentLevel } from '../agent/types';
 import { Empty, ServiceLine, WhenTag } from '../afd/parts';
 import { useQuickAction } from '../afd/quick';
-import { BatchNotice, Feed, ScopeSwitch } from '../afd/Shell';
+import { BatchNotice, Feed } from '../afd/Shell';
 import { Button, Emblem, Icon, LinkButton, ScoreCard } from '../afd/ui';
 import { useUndoable } from '../afd/undo';
 import type { AfdView, Shown } from '../afd/view';
-import { LANES, ME, exposure, plural, polish, signOffLabel, type Lane, type Scope, type WorkItem } from '../afd/work';
+import { LANES, ME, exposure, plural, polish, signOffLabel, type Lane, type WorkItem } from '../afd/work';
 import { TRACK_GROUPS, bucketOf, digestOf, type Counts } from './queue';
 import { ReadyRow, RiskRow, TrackRow } from './rows';
 import { SignOff } from './SignOff';
@@ -67,7 +67,6 @@ export function WorkList({
   rows,
   counts,
   view,
-  scopeCounts,
   onView,
   onOpen,
   onActed,
@@ -76,7 +75,6 @@ export function WorkList({
   rows: Shown[];
   counts: Counts;
   view: AfdView;
-  scopeCounts: Record<Scope, number>;
   onView: Dispatch<SetStateAction<AfdView>>;
   onOpen: (id: string | null) => void;
   onActed: (items: WorkItem[]) => void;
@@ -172,10 +170,6 @@ export function WorkList({
 
   return (
     <nav aria-label="Authorizations by what they need" className="flex min-h-0 flex-1 flex-col">
-      {/* The list's own header stays put: whose work this is, and the way back to the summary. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-ds-line px-4 py-2">
-        <ScopeSwitch scope={view.scope} counts={scopeCounts} onChange={(scope) => onView((before) => ({ ...before, scope, open: null, spot: null }))} />
-      </div>
       <button
         type="button"
         aria-current={view.open === null ? 'true' : undefined}

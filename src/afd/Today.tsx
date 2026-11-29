@@ -10,7 +10,7 @@ import { Empty, ServiceLine, WhenTag } from './parts';
 import { useQuickAction } from './quick';
 import { ListRow, TrackRow } from './rows';
 import { useUndoable } from './undo';
-import { BatchNotice, Feed, PageBody, PageFrame, PageHeader, ScopeSwitch, SignOffSeveral, Welcome } from './Shell';
+import { BatchNotice, Feed, PageBody, PageFrame, PageHeader, SignOffSeveral, Welcome } from './Shell';
 import { Assignee, Button, Emblem, Icon, IconButton, LinkButton, ScoreCard } from './ui';
 import { countRows, markDone, nextOpen, shownRows, type AfdView, type Counts, type Shown } from './view';
 import {
@@ -18,14 +18,12 @@ import {
   ME,
   exposure,
   inScope,
-  needsYou,
   payerName,
   plural,
   polish,
   signOffLabel,
   workItems,
   type Lane,
-  type Scope,
   type WorkItem,
 } from './work';
 
@@ -88,7 +86,6 @@ function WorkList({
   rows,
   counts,
   view,
-  scopeCounts,
   ended,
   onView,
   onOpen,
@@ -98,7 +95,6 @@ function WorkList({
   rows: Shown[];
   counts: Counts;
   view: AfdView;
-  scopeCounts: Record<Scope, number>;
   /** Expired authorizations with nothing booked, which the agents leave alone. */
   ended: number;
   onView: Dispatch<SetStateAction<AfdView>>;
@@ -187,13 +183,6 @@ function WorkList({
 
   return (
     <nav aria-label="Authorizations by what they need" className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-4">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-ds-line px-4 py-2">
-        <ScopeSwitch
-          scope={view.scope}
-          counts={scopeCounts}
-          onChange={(scope) => onView((before) => ({ ...before, scope, open: null }))}
-        />
-      </div>
       <button
         type="button"
         aria-current={view.open === null ? 'true' : undefined}
@@ -430,16 +419,11 @@ export default function Today({
 }) {
   const { on, level, state } = useAgent();
   const all = useMemo(() => workItems(records, state, level), [records, state, level]);
-  const items = useMemo(() => all.filter((item) => inScope(item.record, view.scope)), [all, view.scope]);
+  const items = useMemo(() => all.filter((item) => state.tutorial.active || item.id === view.open || inScope(item.record, view.scope)),
+    [all, view.scope, view.open, state.tutorial.active],
+  );
   const rows = useMemo(() => shownRows(items, view.done), [items, view.done]);
   const counts = countRows(rows);
-  const scopeCounts = useMemo(
-    () =>
-      Object.fromEntries(
-        (['mine', 'team', 'all'] as Scope[]).map((scope) => [scope, needsYou(all.filter((item) => inScope(item.record, scope))).length]),
-      ) as Record<Scope, number>,
-    [all],
-  );
   const current = rows.find((row) => row.item.id === view.open) ?? null;
   const next = nextOpen(rows, current?.item.id ?? null);
   const ended = useMemo(
@@ -448,10 +432,10 @@ export default function Today({
     [records, state.cases],
   );
 
-  // The tour follows one request, which has to be on the list whoever it is assigned to.
+  // The tour starts from the decisions, so it puts them on screen before pointing at them.
   const tourStart = state.tutorial.active && state.tutorial.step === 2;
   useEffect(() => {
-    if (tourStart) onViewChange((before) => ({ ...before, scope: 'all', open: null }));
+    if (tourStart) onViewChange((before) => ({ ...before, open: null }));
   }, [tourStart, onViewChange]);
 
   const open = (id: string | null) => onViewChange((before) => ({ ...before, open: id }));
@@ -480,7 +464,6 @@ export default function Today({
                 rows={rows}
                 counts={counts}
                 view={view}
-                scopeCounts={scopeCounts}
                 ended={ended}
                 onView={onViewChange}
                 onOpen={open}

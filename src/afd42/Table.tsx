@@ -4,7 +4,7 @@ import { useAgent } from '../agent/agentStore';
 import { snapshotFor } from '../agent/scripts';
 import { AGENT_IDS } from '../agent3/model';
 import { AgentName, StateStatus, WhenTag } from '../afd/parts';
-import { BatchNotice, ScopeSwitch } from '../afd/Shell';
+import { BatchNotice } from '../afd/Shell';
 import { Button, Chip, DotStatus, Icon, IconButton, Tag } from '../afd/ui';
 import type { AfdView, Shown } from '../afd/view';
 import { AGENT_TITLE, payerName, plural, polish, signOffLabel, usageLine, type WorkItem } from '../afd/work';
@@ -84,7 +84,7 @@ export function Table({
   const { state } = useAgent();
   const [query, setQuery] = useState('');
   const [batch, setBatch] = useState<WorkItem[] | null>(null);
-  const { counts, scopeCounts, ended } = queue;
+  const { counts, ended } = queue;
   // The tour follows one request, so a search left in the box is set aside while it runs.
   const terms = state.tutorial.active ? '' : query.trim().toLowerCase();
   const narrowed = terms !== '' || view.agentFilter !== 'all';
@@ -177,11 +177,6 @@ export function Table({
             </Chip>
           ))}
         </div>
-        <ScopeSwitch
-          scope={view.scope}
-          counts={scopeCounts}
-          onChange={(scope) => onViewChange((before) => ({ ...before, scope, open: null, spot: null }))}
-        />
         {!compact && search}
       </div>
 

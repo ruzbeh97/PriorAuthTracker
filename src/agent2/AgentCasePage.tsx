@@ -68,7 +68,7 @@ function DocRow({ doc, selected, onSelect }: { doc: CaseDocument; selected: bool
           <span className="tabular-nums">{doc.date}</span>
           {' · '}
           {doc.drafted
-            ? 'Drafted by the agent'
+            ? 'Drafted by the Drafting Agent'
             : doc.supports.length > 0
               ? `Evidence for ${doc.supports.length} criteri${doc.supports.length === 1 ? 'on' : 'a'}`
               : `${doc.source} · ${doc.pages} pg`}

@@ -6,7 +6,7 @@ import { Empty } from './parts';
 import { useQuickAction } from './quick';
 import { BoardRow } from './rows';
 import { useUndoable } from './undo';
-import { BatchNotice, Feed, MeasureCards, PageBody, PageFrame, PageHeader, ScopeSwitch, SignOffSeveral, Welcome } from './Shell';
+import { BatchNotice, Feed, MeasureCards, PageBody, PageFrame, PageHeader, SignOffSeveral, Welcome } from './Shell';
 import { Assignee, Button, Disclosure, DotStatus, Emblem, Spinner } from './ui';
 import { markDone, type AfdView } from './view';
 import {
@@ -272,7 +272,7 @@ function Measures({ items, scope }: { items: WorkItem[]; scope: Scope }) {
       <header className="flex flex-col gap-1">
         <h1 className="ds-h3 text-fg-primary">Measures</h1>
         <p className="ds-body-m max-w-[72ch] text-fg-secondary">
-          How the work is going, for whoever runs the team. These count {scope === 'all' ? 'every authorization' : `the authorizations under ${SCOPE_NAME[scope]}`} the
+          How the work is going, for whoever runs the team. These count {scope === 'all' ? 'every authorization' : scope === 'mine' ? 'your authorizations' : `the authorizations under ${SCOPE_NAME[scope]}`} the
           agents hold.
         </p>
       </header>
@@ -379,22 +379,15 @@ export default function Board({
 }) {
   const { on, level, state } = useAgent();
   const all = useMemo(() => workItems(records, state, level), [records, state, level]);
-  const items = useMemo(() => all.filter((item) => inScope(item.record, view.scope)), [all, view.scope]);
+  const items = useMemo(() => all.filter((item) => state.tutorial.active || inScope(item.record, view.scope)), [all, view.scope, state.tutorial.active]);
   const cases = useMemo(() => items.map((item) => item.agentCase), [items]);
-  const scopeCounts = useMemo(
-    () =>
-      Object.fromEntries(
-        (['mine', 'team', 'all'] as Scope[]).map((scope) => [scope, needsYou(all.filter((item) => inScope(item.record, scope))).length]),
-      ) as Record<Scope, number>,
-    [all],
-  );
   const open = items.filter((item) => item.agentCase.stage !== 'approved' && item.agentCase.stage !== 'monitoring').length;
   const portalCount = state.setup.portals.length;
 
   // The tour follows one request, which has to be on the board whoever it is assigned to.
   const tourStart = state.tutorial.active && state.tutorial.step === 2;
   useEffect(() => {
-    if (tourStart) onViewChange((before) => ({ ...before, scope: 'all', boardTab: 'agents' }));
+    if (tourStart) onViewChange((before) => ({ ...before, boardTab: 'agents' }));
   }, [tourStart, onViewChange]);
 
   return (
@@ -424,7 +417,6 @@ export default function Board({
                   </span>
                 </p>
               </div>
-              <ScopeSwitch scope={view.scope} counts={scopeCounts} onChange={(scope) => onViewChange((before) => ({ ...before, scope }))} />
             </header>
 
             {view.batchSent !== null && (

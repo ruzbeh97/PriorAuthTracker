@@ -21,7 +21,7 @@ import {
   type Choice,
 } from './ui';
 import {
-  SCOPES,
+  actorTitle,
   duration,
   exposure,
   measuresOf,
@@ -31,7 +31,6 @@ import {
   plural,
   polish,
   titleCase,
-  type Scope,
   type WorkItem,
 } from './work';
 
@@ -121,18 +120,6 @@ export function Welcome({ title, children }: { title: string; children: string }
         </Button>
       </div>
     </div>
-  );
-}
-
-/** Whose authorizations a page lists. Work nobody is assigned to counts as the team's. */
-export function ScopeSwitch({ scope, counts, onChange }: { scope: Scope; counts: Record<Scope, number>; onChange: (scope: Scope) => void }) {
-  return (
-    <Segmented
-      label="Whose authorizations to show"
-      options={SCOPES.map((entry) => ({ ...entry, count: counts[entry.id] }))}
-      value={scope}
-      onChange={onChange}
-    />
   );
 }
 
@@ -252,6 +239,7 @@ function FeedLine({ item, onOpenRecord }: { item: FeedItem; onOpenRecord: (recor
           )}
         </p>
         <p className="ds-support flex flex-wrap items-center gap-x-2 text-fg-tertiary">
+          <span className="font-medium text-fg-secondary">{actorTitle(item.actor)}</span>
           {only ? (
             <button type="button" onClick={() => onOpenRecord(only.recordId)} className="min-h-6 rounded hover:text-fg-accent hover:underline">
               {only.snapshot.patientName}

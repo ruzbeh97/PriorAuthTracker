@@ -22,7 +22,12 @@ import type {
 // Everything in this file is synthetic prototype data. Names come from the tracker's mock
 // records, phone numbers use the reserved 555-01xx range, and email uses .example domains.
 
-export const AGENT_NAME = 'Auth Agent';
+/** The two agents, named by the job each does, so a name on a note or message says which one acted. */
+export const AGENT_NAMES = { drafting: 'Drafting Agent', response: 'Payer Response Agent' } as const;
+
+export function isAgentAuthor(author: string): boolean {
+  return author === AGENT_NAMES.drafting || author === AGENT_NAMES.response;
+}
 
 export const AGENT_LEVELS: Array<{ level: AgentLevel; name: string; agent: string[]; you: string[] }> = [
   {

@@ -554,7 +554,7 @@ function ThreadView({ thread }: { thread: Thread }) {
         {draft && (
           <p className="flex items-center gap-1.5 text-xs text-text-secondary">
             <AgentMark size={14} />
-            Drafted by the agent. Edit it or send as is.
+            Drafted by the Payer Response Agent. Edit it or send as is.
           </p>
         )}
         <div className="flex items-end gap-2">

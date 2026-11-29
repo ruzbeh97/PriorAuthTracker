@@ -12,6 +12,7 @@ import { StateStatus, WhenTag } from './parts';
 import { Alert, Button, Disclosure, Emblem, Icon, IconButton, LinkButton, Modal, Tag, TextField } from './ui';
 import {
   ME,
+  actorTitle,
   fullDay,
   payerAliases,
   payerName,
@@ -369,13 +370,13 @@ function Coverage({ item }: { item: WorkItem }) {
 
 const LOG_RECENT = 4;
 
-/** Everything the agents and the people around them did on this request, newest last. */
+/** Everything the agents and the people around them did on this request, newest first. */
 function Log({ item }: { item: WorkItem }) {
   const { actions } = useAgent();
   const [all, setAll] = useState(false);
-  const events = item.agentCase.events.filter(isLogEvent);
+  const events = item.agentCase.events.filter(isLogEvent).reverse();
   if (events.length === 0) return null;
-  const shown = all ? events : events.slice(-LOG_RECENT);
+  const shown = all ? events : events.slice(0, LOG_RECENT);
   return (
     <Section
       title="Activity"
@@ -411,7 +412,9 @@ function Log({ item }: { item: WorkItem }) {
                     </LinkButton>
                   )}
                 </p>
-                <p className="ds-support text-fg-tertiary">{formatWhen(entry.at)}</p>
+                <p className="ds-support text-fg-tertiary">
+                  <span className="font-medium text-fg-secondary">{actorTitle(actor)}</span> · {formatWhen(entry.at)}
+                </p>
               </div>
             </li>
           );

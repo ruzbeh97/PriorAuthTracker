@@ -1,6 +1,6 @@
 import type { AuthRecord, NoteEntry } from '../types';
 import { criteriaWithRules, sendsUnreviewed, watchPhrase } from '../agent/agentStore';
-import { AGENT_NAME, authDate, firstName, formatWhen, portalById, sourceLabel } from '../agent/scripts';
+import { authDate, isAgentAuthor, firstName, formatWhen, portalById, sourceLabel } from '../agent/scripts';
 import type { AgentCase, AgentLevel, AgentState, CommMessage, Criterion, ExtensionRequest } from '../agent/types';
 import { formatAuthDate, formatAuthDateFromDate } from '../utils';
 import {
@@ -184,7 +184,7 @@ export function thePortal(name: string): string {
 /** Notes the team wrote, newest first. The agent's own notes are its record of what it did, not news to it. */
 export function teamNotes(record: AuthRecord): NoteEntry[] {
   return (record.notes ?? [])
-    .filter((note) => note.author !== AGENT_NAME)
+    .filter((note) => !isAgentAuthor(note.author))
     .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
 }
 

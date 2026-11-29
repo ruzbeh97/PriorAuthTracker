@@ -1,25 +1,29 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUp, FileText, ImagePlus, Paperclip, X } from 'lucide-react';
 import { useAgent } from '../agent/agentStore';
-import { AGENT_NAME, formatWhen } from '../agent/scripts';
+import { actorOf, stageInfo } from '../agent3/model';
+import { AGENT_NAMES, formatWhen } from '../agent/scripts';
 import type { AgentCase, AgentEvent } from '../agent/types';
 import { AgentMark } from '../agent/ui';
 import { daysFromToday } from '../cart/clinical';
 import type { UploadedFile } from '../cart/documents';
 
-type Turn = { from: 'agent'; events: AgentEvent[] } | { from: 'user'; event: AgentEvent };
+type Turn = { from: 'agent'; name: string; events: AgentEvent[] } | { from: 'user'; event: AgentEvent };
 
 /** Back-to-back agent events read as one message, the way a person sends a few lines at once. */
-function turnsFor(events: AgentEvent[]): Turn[] {
+function turnsFor(events: AgentEvent[], fallback: string): Turn[] {
   const turns: Turn[] = [];
   for (const entry of events) {
     if (entry.byUser) {
       turns.push({ from: 'user', event: entry });
       continue;
     }
+    // Each line is said by one of the two agents. A line about the provider or patient is the agent holding the request.
+    const actor = actorOf(entry);
+    const name = actor === 'drafting' || actor === 'response' ? AGENT_NAMES[actor] : fallback;
     const last = turns.at(-1);
-    if (last?.from === 'agent') last.events.push(entry);
-    else turns.push({ from: 'agent', events: [entry] });
+    if (last?.from === 'agent' && last.name === name) last.events.push(entry);
+    else turns.push({ from: 'agent', name, events: [entry] });
   }
   return turns;
 }
@@ -57,7 +61,7 @@ function FileChip({ name, image, onRemove, light }: { name: string; image?: Uplo
   );
 }
 
-function AgentTurn({ events, children }: { events: AgentEvent[]; children?: ReactNode }) {
+function AgentTurn({ name, events, children }: { name: string; events: AgentEvent[]; children?: ReactNode }) {
   const { actions } = useAgent();
   return (
     <div className="flex items-start gap-2">
@@ -66,7 +70,7 @@ function AgentTurn({ events, children }: { events: AgentEvent[]; children?: Reac
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="text-xs text-text-secondary">
-          <span className="font-medium text-text-primary">{AGENT_NAME}</span>
+          <span className="font-medium text-text-primary">{name}</span>
           {events[0] && ` · ${formatWhen(events[0].at)}`}
         </p>
         {events.length > 0 && (
@@ -275,7 +279,8 @@ export default function AgentChat({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const decisionTop = useRef<HTMLDivElement>(null);
-  const turns = turnsFor(agentCase.events);
+  const holder = AGENT_NAMES[stageInfo(agentCase.stage).agent];
+  const turns = turnsFor(agentCase.events, holder);
   const uploads = agentCase.uploads ?? [];
   const count = agentCase.events.length;
 
@@ -296,14 +301,14 @@ export default function AgentChat({
       <div ref={scroller} data-tour="agent-case" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         {turns.map((turn, index) =>
           turn.from === 'agent' ? (
-            <AgentTurn key={turn.events[0].id} events={turn.events}>
+            <AgentTurn key={turn.events[0].id} name={turn.name} events={turn.events}>
               {index === turns.length - 1 && decisionBlock}
             </AgentTurn>
           ) : (
             <UserTurn key={turn.event.id} event={turn.event} uploads={uploads} />
           ),
         )}
-        {turns.at(-1)?.from !== 'agent' && <AgentTurn events={[]}>{decisionBlock}</AgentTurn>}
+        {turns.at(-1)?.from !== 'agent' && <AgentTurn name={holder} events={[]}>{decisionBlock}</AgentTurn>}
       </div>
       <Composer agentCase={agentCase} />
     </div>

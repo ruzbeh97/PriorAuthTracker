@@ -193,9 +193,10 @@ const RECENT_EVENTS = 4;
 function Activity({ agentCase }: { agentCase: AgentCase }) {
   const { actions } = useAgent();
   const [all, setAll] = useState(false);
-  const events = agentCase.events.filter((entry) => !entry.chat);
+  // Newest first.
+  const events = agentCase.events.filter((entry) => !entry.chat).reverse();
   if (events.length === 0) return null;
-  const shown = all ? events : events.slice(-RECENT_EVENTS);
+  const shown = all ? events : events.slice(0, RECENT_EVENTS);
 
   return (
     <section aria-label="What the agent did" className="flex flex-col gap-2">

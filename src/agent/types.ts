@@ -270,6 +270,8 @@ export interface RecordUpdate {
   patch: RecordPatch;
   /** Written to the record's notes and activity as the agent. */
   note?: string;
+  /** The agent that made the update. The payer response agent unless it says otherwise. */
+  by?: 'drafting' | 'response';
   at: string;
 }
 

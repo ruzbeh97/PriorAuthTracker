@@ -8,20 +8,18 @@ import { AgentName, ServiceLine, StateStatus, WhenTag } from './parts';
 import { useQuickAction, type QuickAction } from './quick';
 import { QuickStep } from './rows';
 import { useUndoable } from './undo';
-import { BatchNotice, Feed, MeasureCards, PageBody, PageFrame, PageHeader, ScopeSwitch, SignOffSeveral, Welcome } from './Shell';
+import { BatchNotice, Feed, MeasureCards, PageBody, PageFrame, PageHeader, SignOffSeveral, Welcome } from './Shell';
 import { Button, Checkbox, Chip, Disclosure, Emblem, Icon, IconButton } from './ui';
 import { markDone, type AfdView } from './view';
 import {
   AGENT_TITLE,
   inScope,
-  needsYou,
   payerName,
   plural,
   polish,
   signOffLabel,
   usageLine,
   workItems,
-  type Scope,
   type WorkItem,
 } from './work';
 
@@ -265,13 +263,8 @@ export default function Console({
   const [picked, setPicked] = useState<string[]>([]);
   const [batch, setBatch] = useState<WorkItem[] | null>(null);
   const all = useMemo(() => workItems(records, state, level), [records, state, level]);
-  const scoped = useMemo(() => all.filter((item) => inScope(item.record, view.scope)), [all, view.scope]);
-  const scopeCounts = useMemo(
-    () =>
-      Object.fromEntries(
-        (['mine', 'team', 'all'] as Scope[]).map((scope) => [scope, needsYou(all.filter((item) => inScope(item.record, scope))).length]),
-      ) as Record<Scope, number>,
-    [all],
+  const scoped = useMemo(() => all.filter((item) => state.tutorial.active || item.id === view.open || inScope(item.record, view.scope)),
+    [all, view.scope, view.open, state.tutorial.active],
   );
   // The tour follows one request through the table, so a search left in the box is set aside while it runs.
   const search = state.tutorial.active ? '' : query;
@@ -292,7 +285,6 @@ export default function Console({
     if (!tourStart) return;
     onViewChange((before) => ({
       ...before,
-      scope: 'all',
       open: null,
       agentFilter: 'all',
       closedGroups: before.closedGroups.filter((id) => id !== 'needs'),
@@ -347,11 +339,6 @@ export default function Console({
                     </Chip>
                   ))}
                 </div>
-                <ScopeSwitch
-                  scope={view.scope}
-                  counts={scopeCounts}
-                  onChange={(scope) => onViewChange((before) => ({ ...before, scope, open: null }))}
-                />
                 <label className="flex h-7 w-56 items-center gap-1.5 rounded-md bg-ds-fill px-2 focus-within:outline focus-within:outline-2 focus-within:outline-ds-accent">
                   <Icon name="search" size={16} className="text-fg-secondary" />
                   <input
