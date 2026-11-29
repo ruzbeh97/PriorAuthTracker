@@ -262,9 +262,7 @@ function PrototypeVersionPicker() {
           onClick={() => setOpen(true)}
           className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-lg border border-black/15 bg-white px-2 text-[12px] text-shell-fg transition-colors hover:bg-black/5"
         >
-          <span className="text-shell-fg-subtle" title={group?.name}>
-            {group ? group.short : 'Version'}
-          </span>
+          {!group && <span className="text-shell-fg-subtle">Version</span>}
           <span className="truncate font-medium">{label}</span>
           <ChevronUp className="ml-auto h-3.5 w-3.5 shrink-0 text-shell-fg-subtle" strokeWidth={1.75} />
         </button>
