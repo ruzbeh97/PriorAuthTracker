@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronLeft, ChevronRight, FileStack, Globe, MailCheck, MessageSquareText, X } from 'lucide-react';
-import { isRedesign, usePrototypeVersion } from '../prototypeVersion';
+import { Check, ChevronLeft, ChevronRight, FileStack, Globe, Link2, MailCheck, MessageSquareText, Pencil, Plus, X } from 'lucide-react';
+import { hasAttentionActivity, hasPortalList, hasSettingsPage, isRedesign, usePrototypeVersion } from '../prototypeVersion';
 import { useAgent } from './agentStore';
 import AgentCharacter from './AgentCharacter';
-import { AGENTS_STEP, AGENT_LEVELS, CLINIC, LEVEL_STEP, PACKET_DOCUMENTS, PORTALS, WATCH_CHANNELS, type Portal } from './scripts';
+import {
+  AGENTS_STEP,
+  AGENT_LEVELS,
+  CLINIC,
+  LEVEL_STEP,
+  PACKET_DOCUMENTS,
+  PORTALS,
+  WATCH_CHANNELS,
+  connectionBroken,
+  type Portal,
+} from './scripts';
 import type { Channel, DraftingAgentSettings, ResponseAgentSettings, SourceChannel } from './types';
 import { AgentMark, ChannelIcon, Spinner } from './ui';
 
@@ -29,6 +39,24 @@ function ConnectedMark({ label = 'Connected' }: { label?: string }) {
   );
 }
 
+function BrokenMark({ label }: { label: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[#b3261e]">
+      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#b3261e] text-white">
+        <X className="h-3 w-3" strokeWidth={3} />
+      </span>
+      {label}
+    </span>
+  );
+}
+
+/** Agent 6's demo connections that are broken, once setup is done. The first-run dialog shows everything working. */
+function useBroken(id: string): boolean {
+  const { state } = useAgent();
+  const { version } = usePrototypeVersion();
+  return hasAttentionActivity(version) && state.setup.complete && connectionBroken(state.setup, id);
+}
+
 function ChannelTile({ channel }: { channel: Channel }) {
   return (
     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#e7eafd] text-primary">
@@ -37,11 +65,12 @@ function ChannelTile({ channel }: { channel: Channel }) {
   );
 }
 
-function InboxesStep() {
+export function InboxesStep() {
   const { state, actions } = useAgent();
   const { emailAddress, emailConnected } = state.setup;
   const [address, setAddress] = useState(emailAddress);
   const valid = /^\S+@\S+\.\S+$/.test(address.trim());
+  const faxBroken = useBroken('fax');
   const builtIn: Array<{ channel: Channel; label: string; detail: string }> = [
     { channel: 'fax', label: 'Fax', detail: CLINIC.fax },
     { channel: 'voicemail', label: 'Voicemail', detail: CLINIC.phone },
@@ -112,7 +141,20 @@ function InboxesStep() {
               <p className="text-sm font-medium text-text-primary">{row.label}</p>
               <p className="text-xs text-text-secondary">{row.detail}</p>
             </div>
-            <ConnectedMark label="Already in Air" />
+            {row.channel === 'fax' && faxBroken ? (
+              <>
+                <BrokenMark label="Disconnected" />
+                <button
+                  type="button"
+                  onClick={() => actions.patchSetup({ reconnected: [...new Set([...state.setup.reconnected, 'fax'])] })}
+                  className={SMALL_BUTTON}
+                >
+                  Reconnect
+                </button>
+              </>
+            ) : (
+              <ConnectedMark label="Already in Air" />
+            )}
           </div>
         ))}
       </div>
@@ -122,9 +164,86 @@ function InboxesStep() {
   );
 }
 
-function PortalRow({ portal }: { portal: Portal }) {
+/** A web address the agent can open: http or https, with a host. */
+function validUrl(value: string): boolean {
+  try {
+    const url = new URL(value.trim());
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname.includes('.');
+  } catch {
+    return false;
+  }
+}
+
+/** "https://www.availity.com/" reads as "availity.com". */
+function shortUrl(value: string): string {
+  return value.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
+}
+
+function PortalUrl({ portal }: { portal: Portal }) {
   const { state, actions } = useAgent();
-  const connected = state.setup.portals.includes(portal.id);
+  const url = state.setup.portalUrls[portal.id] ?? portal.url;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(url);
+  const ok = validUrl(draft);
+
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(url || 'https://');
+          setEditing(true);
+        }}
+        className={`group inline-flex max-w-full items-center gap-1 text-xs ${url ? 'text-primary' : 'font-medium text-[#8a5a00]'}`}
+      >
+        <Link2 className="h-3 w-3 shrink-0" strokeWidth={2} />
+        <span className="truncate group-hover:underline">{url ? shortUrl(url) : 'Add the portal URL'}</span>
+        <Pencil className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" strokeWidth={2} />
+      </button>
+    );
+  }
+  const save = () => {
+    if (!ok) return;
+    actions.patchSetup({ portalUrls: { ...state.setup.portalUrls, [portal.id]: draft.trim() } });
+    setEditing(false);
+  };
+  return (
+    <form
+      className="flex items-center gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save();
+      }}
+    >
+      <input
+        value={draft}
+        autoFocus
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            setEditing(false);
+          }
+        }}
+        aria-label={`${portal.name} URL`}
+        placeholder="https://"
+        aria-invalid={!ok}
+        className="h-7 min-w-0 flex-1 rounded-md border border-outline px-2 text-xs text-text-primary outline-none focus:border-primary aria-[invalid=true]:border-[#b3261e]/50"
+      />
+      <button type="submit" disabled={!ok} className="h-7 rounded-full bg-primary px-3 text-xs font-medium text-white disabled:opacity-40">
+        Save
+      </button>
+      <button type="button" onClick={() => setEditing(false)} className="h-7 px-1.5 text-xs font-medium text-text-secondary hover:text-text-primary">
+        Cancel
+      </button>
+    </form>
+  );
+}
+
+function PortalRow({ portal, withUrl = false, onRemove }: { portal: Portal; withUrl?: boolean; onRemove?: () => void }) {
+  const { state, actions } = useAgent();
+  const failing = useBroken(portal.id) && state.setup.portals.includes(portal.id);
+  const connected = state.setup.portals.includes(portal.id) && !failing;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const timer = useRef<number | null>(null);
@@ -143,7 +262,10 @@ function PortalRow({ portal }: { portal: Portal }) {
       setBusy(false);
       setOpen(false);
       // Whatever was typed is discarded here. Only the fact of a connection is kept.
-      actions.patchSetup({ portals: [...new Set([...state.setup.portals, portal.id])] });
+      actions.patchSetup({
+        portals: [...new Set([...state.setup.portals, portal.id])],
+        ...(failing ? { reconnected: [...new Set([...state.setup.reconnected, portal.id])] } : {}),
+      });
     }, 700);
   };
 
@@ -156,6 +278,7 @@ function PortalRow({ portal }: { portal: Portal }) {
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium text-text-primary">{portal.name}</p>
           <p className="truncate text-xs text-text-secondary">{portal.covers}</p>
+          {withUrl && <PortalUrl portal={portal} />}
         </div>
         {connected ? (
           <>
@@ -170,11 +293,31 @@ function PortalRow({ portal }: { portal: Portal }) {
               Disconnect
             </button>
           </>
+        ) : failing ? (
+          !open && (
+            <>
+              <BrokenMark label="Sign-in failing" />
+              <button type="button" onClick={() => setOpen(true)} className={SMALL_BUTTON}>
+                Reconnect
+              </button>
+            </>
+          )
         ) : (
           !open && (
-            <button type="button" onClick={() => setOpen(true)} className={SMALL_BUTTON}>
-              Connect
-            </button>
+            <>
+              {onRemove && (
+                <button
+                  type="button"
+                  onClick={onRemove}
+                  className="text-xs font-medium text-text-secondary hover:text-text-primary hover:underline"
+                >
+                  Remove
+                </button>
+              )}
+              <button type="button" onClick={() => setOpen(true)} className={SMALL_BUTTON}>
+                Connect
+              </button>
+            </>
           )
         )}
       </div>
@@ -276,7 +419,7 @@ function PayerRuleGroup({
 /** Names the tracker's records use for one payer. The redesigned versions list such a payer once. */
 const PAYER_ALIASES: Record<string, string[]> = { UnitedHealthcare: ['UnitedHealthcare', 'UHC'] };
 
-function PayerRulesStep() {
+export function PayerRulesStep() {
   const { state, actions } = useAgent();
   const { version } = usePrototypeVersion();
   const { payerRules } = state.setup;
@@ -318,7 +461,7 @@ function PayerRulesStep() {
   );
 }
 
-function LevelStep() {
+export function LevelStep() {
   const { state, actions } = useAgent();
   const current = state.setup.level;
 
@@ -714,9 +857,81 @@ function AgentsStep() {
   );
 }
 
-function PortalsStep() {
+function AddPortal({ onDone }: { onDone: () => void }) {
   const { state, actions } = useAgent();
-  const allConnected = PORTALS.every((portal) => state.setup.portals.includes(portal.id));
+  const [name, setName] = useState('');
+  const [url, setUrl] = useState('https://');
+  const [covers, setCovers] = useState('');
+  const ok = name.trim() !== '' && validUrl(url);
+  const field = 'h-8 min-w-0 rounded-lg border border-outline px-2.5 text-[13px] text-text-primary outline-none focus:border-primary';
+
+  return (
+    <form
+      aria-label="Add a portal"
+      className="flex flex-col gap-2.5 rounded-xl border border-primary/30 bg-[#f6f7ff] p-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!ok) return;
+        const portal = { id: `custom-${crypto.randomUUID().slice(0, 8)}`, name: name.trim(), url: url.trim(), covers: covers.trim() };
+        actions.patchSetup({ customPortals: [...state.setup.customPortals, portal] });
+        onDone();
+      }}
+    >
+      <p className="text-[13px] font-medium text-text-primary">Add a portal</p>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-text-secondary">Portal name</span>
+          <input value={name} autoFocus onChange={(event) => setName(event.target.value)} placeholder="For example: Carelon" className={field} />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-text-secondary">Payers it reaches</span>
+          <input value={covers} onChange={(event) => setCovers(event.target.value)} placeholder="Anthem, Wellpoint" className={field} />
+        </label>
+        <label className="col-span-2 flex flex-col gap-1">
+          <span className="text-xs text-text-secondary">Portal URL</span>
+          <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://" className={field} />
+          {url.trim() !== 'https://' && url.trim() !== '' && !validUrl(url) && (
+            <span className="text-[11px] text-[#b3261e]">Enter the full address, starting with https://</span>
+          )}
+        </label>
+      </div>
+      <div className="flex items-center gap-2">
+        <button type="submit" disabled={!ok} className="inline-flex h-8 items-center rounded-full bg-primary px-4 text-[13px] font-medium text-white disabled:opacity-40">
+          Add portal
+        </button>
+        <button type="button" onClick={onDone} className="h-8 px-2 text-[13px] font-medium text-text-secondary hover:text-text-primary">
+          Cancel
+        </button>
+        <p className="ml-auto text-[11px] text-text-secondary">You sign in after it is added.</p>
+      </div>
+    </form>
+  );
+}
+
+/** `full` lists every portal at full height, for a page with room for them. */
+export function PortalsStep({ full = false }: { full?: boolean }) {
+  const { state, actions } = useAgent();
+  const { version } = usePrototypeVersion();
+  const listed = hasPortalList(version);
+  const [adding, setAdding] = useState(false);
+  const custom: Portal[] = state.setup.customPortals.map((entry) => ({
+    id: entry.id,
+    name: entry.name,
+    covers: entry.covers || 'Payers not listed',
+    payers: [],
+    url: entry.url,
+  }));
+  const portals = listed ? [...PORTALS, ...custom] : PORTALS;
+  const showBroken = hasAttentionActivity(version) && state.setup.complete;
+  const connectedCount = portals.filter(
+    (portal) => state.setup.portals.includes(portal.id) && !(showBroken && connectionBroken(state.setup, portal.id)),
+  ).length;
+  const allConnected = connectedCount === portals.length;
+  const remove = (id: string) =>
+    actions.patchSetup({
+      customPortals: state.setup.customPortals.filter((entry) => entry.id !== id),
+      portals: state.setup.portals.filter((entry) => entry !== id),
+    });
 
   return (
     <div className="flex flex-col gap-4">
@@ -728,20 +943,61 @@ function PortalsStep() {
         </p>
       </div>
 
-      <div className="flex flex-col rounded-xl border border-outline">
-        {PORTALS.map((portal, index) => (
-          <div key={portal.id} className={index > 0 ? 'border-t border-outline' : ''}>
-            <PortalRow portal={portal} />
+      {listed ? (
+        <div className="flex flex-col overflow-hidden rounded-xl border border-outline">
+          <div className="flex items-center gap-2 border-b border-outline bg-[#fafafa] px-3 py-2">
+            <p className="text-[13px] font-medium text-text-primary">
+              {portals.length} {portals.length === 1 ? 'portal' : 'portals'}
+            </p>
+            <span className="text-xs text-text-secondary">· {connectedCount} connected</span>
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              disabled={adding}
+              className="ml-auto inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium text-primary transition-colors hover:bg-primary/10 disabled:opacity-40"
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+              Add portal
+            </button>
           </div>
-        ))}
-      </div>
+          {adding && (
+            <div className="border-b border-outline p-2">
+              <AddPortal onDone={() => setAdding(false)} />
+            </div>
+          )}
+          <ul aria-label="Portals" className={full ? '' : 'max-h-[300px] overflow-y-auto overscroll-contain'}>
+            {portals.map((portal, index) => (
+              <li key={portal.id} className={index > 0 ? 'border-t border-outline' : ''}>
+                <PortalRow
+                  portal={portal}
+                  withUrl
+                  onRemove={portal.id.startsWith('custom-') ? () => remove(portal.id) : undefined}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <div className="flex flex-col rounded-xl border border-outline">
+          {PORTALS.map((portal, index) => (
+            <div key={portal.id} className={index > 0 ? 'border-t border-outline' : ''}>
+              <PortalRow portal={portal} />
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="flex items-center gap-3">
         <button
           type="button"
           data-tour="setup-demo"
           disabled={allConnected}
-          onClick={() => actions.patchSetup({ portals: PORTALS.map((portal) => portal.id) })}
+          onClick={() =>
+            actions.patchSetup({
+              portals: portals.map((portal) => portal.id),
+              ...(showBroken ? { reconnected: [...new Set([...state.setup.reconnected, ...portals.map((portal) => portal.id)])] } : {}),
+            })
+          }
           className={SMALL_BUTTON}
         >
           Use demo sign-ins for all
@@ -767,17 +1023,19 @@ export default function AgentSetupModal() {
   const levelSteps = setup.level === 2 ? ['Agent level', 'Agents'] : ['Agent level'];
   const steps = settings ? (levels ? [...SETTINGS_STEPS, ...levelSteps] : SETTINGS_STEPS) : SETUP_STEPS;
   const step = Math.min(state.setupModal.step, steps.length - 1);
+  const asPage = settings && hasSettingsPage(version);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || asPage) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') actions.closeSetup();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, actions]);
+  }, [open, asPage, actions]);
 
-  if (!open) return null;
+  // Agent 6 shows settings as a page in the tracker; first-run setup stays here.
+  if (!open || asPage) return null;
 
   const last = step === steps.length - 1;
   const canContinue = step === 0 ? setup.emailConnected : step === 1 ? setup.portals.length > 0 : true;

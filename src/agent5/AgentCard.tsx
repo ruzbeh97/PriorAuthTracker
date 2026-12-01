@@ -6,9 +6,9 @@ import { AGENTS_STEP, AGENT_LEVELS, LEVEL_STEP, levelName } from '../agent/scrip
 import type { AgentCase } from '../agent/types';
 import { AGENTS, buildFeed, dayLabel, settingsFacts, statusLine, type AgentId, type FeedItem } from '../agent3/model';
 import { FeedRow } from '../agent3/parts';
-import { hasDraftingGroups, usePrototypeVersion } from '../prototypeVersion';
+import { hasDraftingGroups, hasSettingsPage, usePrototypeVersion } from '../prototypeVersion';
 import type { AuthRecord } from '../types';
-import { AGENT_COLOR, agentStats, groupsOf, matches, plural, rowsIn, type GroupId, type Row } from './model';
+import { AGENT_COLOR, agentStats, groupsOf, matches, plural, rowsIn, type GroupId, type Pinned, type Row } from './model';
 import { AuthorizationCell, Emblem, GroupPill, OrderCell, PatientCell, StatusCell } from './parts';
 import RowPanel from './RowPanel';
 import { groupKey, reviewKey, type CardTab } from './view';
@@ -219,6 +219,7 @@ function ActivityTable({
   query,
   openGroups,
   openRow,
+  pinned,
   reviewed,
   selectedIds,
   handlers,
@@ -228,6 +229,7 @@ function ActivityTable({
   query: string;
   openGroups: Set<string>;
   openRow: string | null;
+  pinned: Pinned | null;
   reviewed: Set<string>;
   selectedIds: Set<string>;
   handlers: TableHandlers;
@@ -237,7 +239,7 @@ function ActivityTable({
   const agent6 = hasDraftingGroups(usePrototypeVersion().version);
   const groups = groupsOf(agent, agent6).map((group) => ({
     group,
-    rows: rowsIn(rows, agent, group.id, agent6).filter((row) => row.record.id === openRow || matches(row, query)),
+    rows: rowsIn(rows, agent, group.id, agent6, pinned).filter((row) => row.record.id === openRow || matches(row, query)),
   }));
   const ids = groups.flatMap((entry) => entry.rows.map((row) => row.record.id));
   const picked = ids.filter((id) => selectedIds.has(id)).length;
@@ -384,8 +386,9 @@ const BUBBLE: Record<AgentId, string> = { drafting: 'bg-[#eef7ff]', response: 'b
 /** How the agent is set to behave, and what it would say if asked how things are going. */
 function Settings({ agent, cases }: { agent: AgentId; cases: AgentCase[] }) {
   const { level, levels, state, actions } = useAgent();
+  const perPayer = hasSettingsPage(usePrototypeVersion().version);
   const profile = AGENTS[agent];
-  const facts = settingsFacts(agent, state.setup, level);
+  const facts = settingsFacts(agent, state.setup, level, { perPayer });
   const levelLine = AGENT_LEVELS.find((entry) => entry.level === level)?.agent[agent === 'drafting' ? 0 : 1];
   const character = levels && state.setup.showCharacter;
 
@@ -397,7 +400,7 @@ function Settings({ agent, cases }: { agent: AgentId; cases: AgentCase[] }) {
           Agent {profile.number}. {profile.role}
         </p>
         <p className={`self-start rounded-lg px-3 py-2 text-[13px] leading-5 text-fg-primary ${BUBBLE[agent]}`}>
-          {statusLine(agent, cases, state.setup)}
+          {statusLine(agent, cases, state.setup, { perPayer })}
         </p>
         <ul className="flex flex-wrap items-center gap-1.5">
           {levels && levelLine && (
@@ -437,6 +440,8 @@ export interface AgentCardProps extends Omit<TableHandlers, 'onToggleGroup'> {
   tab: CardTab;
   openGroups: Set<string>;
   openRow: string | null;
+  /** The open request's place when it was opened, which it keeps until it is closed. */
+  pinned?: Pinned | null;
   reviewed: Set<string>;
   selectedIds: Set<string>;
   onToggle: () => void;
@@ -455,6 +460,7 @@ export default function AgentCard({
   tab,
   openGroups,
   openRow,
+  pinned = null,
   reviewed,
   selectedIds,
   onToggle,
@@ -468,6 +474,7 @@ export default function AgentCard({
   const profile = AGENTS[agent];
   const cases = useMemo(() => rows.map((row) => row.agentCase), [rows]);
   const stats = agentStats(cases, agent);
+  const agent6 = hasDraftingGroups(usePrototypeVersion().version);
   const log = useMemo(() => buildFeed(cases, agent), [cases, agent]);
   const handlers: TableHandlers = { ...rest, onToggleGroup: (group) => onToggleGroup(agent, group) };
   const tabs: Array<{ id: CardTab; label: string }> = [
@@ -516,21 +523,30 @@ export default function AgentCard({
             </span>
           </span>
           <span className="flex flex-wrap gap-x-4 gap-y-0.5 text-[13px] leading-[18px] text-fg-tertiary">
-            <Stat label="Worked" value={stats.worked} title={finished} />
-            <Stat label="Queue" value={stats.queue} title={`${stats.queue} with the agent now or waiting on a provider`} />
-            <Stat label="Review" value={stats.review} title={`${stats.review} waiting for your decision`} />
-            <Stat
-              label="Completion"
-              value={`${stats.completion}%`}
-              title={`${stats.worked} of ${stats.total} requests are finished. It stays below 100% while requests wait on you, the agent, or a provider.`}
-            />
-            {stats.watching > 0 && (
+            {agent6
+              ? groupsOf(agent, true).map((group) => {
+                  const count = rowsIn(rows, agent, group.id, true).length;
+                  return <Stat key={group.id} label={group.label} value={count} title={group.sub[agent] ?? ''} />;
+                })
+              : (
+                <>
+              <Stat label="Worked" value={stats.worked} title={finished} />
+              <Stat label="Queue" value={stats.queue} title={`${stats.queue} with the agent now or waiting on a provider`} />
+              <Stat label="Review" value={stats.review} title={`${stats.review} waiting for your decision`} />
               <Stat
-                label="Watching"
-                value={stats.watching}
-                title={`${plural(stats.watching, 'active approval')} the agent watches for visits used and end dates`}
+                label="Completion"
+                value={`${stats.completion}%`}
+                title={`${stats.worked} of ${stats.total} requests are finished. It stays below 100% while requests wait on you, the agent, or a provider.`}
               />
-            )}
+              {stats.watching > 0 && (
+                <Stat
+                  label="Watching"
+                  value={stats.watching}
+                  title={`${plural(stats.watching, 'active approval')} the agent watches for visits used and end dates`}
+                />
+              )}
+                </>
+              )}
           </span>
         </div>
         <ChevronDown
@@ -562,9 +578,11 @@ export default function AgentCard({
             </div>
             {tab === 'activity' && (
               <div className="flex items-center gap-1.5">
-                <button type="button" onClick={onOpenTable} className={PRIMARY_PILL}>
-                  View in Prior Authorizations
-                </button>
+                {!agent6 && (
+                  <button type="button" onClick={onOpenTable} className={PRIMARY_PILL}>
+                    View in Prior Authorizations
+                  </button>
+                )}
                 <label className="flex h-7 w-60 items-center gap-2 rounded-md bg-black/5 px-2 focus-within:ring-1 focus-within:ring-primary">
                   <input
                     value={query}
@@ -592,6 +610,7 @@ export default function AgentCard({
               query={query}
               openGroups={openGroups}
               openRow={openRow}
+              pinned={pinned}
               reviewed={reviewed}
               selectedIds={selectedIds}
               handlers={handlers}

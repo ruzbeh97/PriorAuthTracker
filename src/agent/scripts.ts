@@ -5,12 +5,14 @@ import type {
   AgentBucket,
   AgentCase,
   AgentLevel,
+  AgentSetup,
   AgentStage,
   AgentTeam,
   CaseSnapshot,
   Channel,
   CommMessage,
   Criterion,
+  CustomPortal,
   ExtensionRequest,
   Outcome,
   PortalIssue,
@@ -68,19 +70,68 @@ export const LEVEL_STEP = 3;
 /** Agent settings step for the two Level 2 agents, right after the level. */
 export const AGENTS_STEP = LEVEL_STEP + 1;
 
+/** Opens Agent 6's settings page on its Inboxes tab. The first-run dialog has no step with this number. */
+export const INBOXES_STEP = AGENTS_STEP + 1;
+
+/** Agent 6's demo starts with the eviCore sign-in failing and the fax inbox disconnected, until someone reconnects them. */
+export const BROKEN_CONNECTIONS = ['evicore', 'fax'];
+
+export function connectionBroken(setup: AgentSetup, id: string): boolean {
+  return BROKEN_CONNECTIONS.includes(id) && !setup.reconnected.includes(id);
+}
+
 /** Where the payer response agent can watch, in the order the settings list them. */
 export const WATCH_CHANNELS: SourceChannel[] = ['portal', 'email', 'fax', 'voicemail'];
 
 /** Documents the drafting agent can add to every packet. */
 export const PACKET_DOCUMENTS = ['Visit note', 'Signed order', 'Imaging reports', 'Therapy plan of care', 'Prior treatment history'];
 
+/** The payers the agents' settings can be set for, one name each. */
+export const SETTINGS_PAYERS = ['Aetna', 'BCBS', 'Cigna', 'Humana', 'Medicare', 'UnitedHealthcare'];
+
+const SAME_PAYER: Record<string, string> = { uhc: 'UnitedHealthcare' };
+
+/**
+ * The settings' payers, then any payer a portal the clinic added says it reaches, once each and in the
+ * order they were typed.
+ */
+export function settingsPayers(customPortals: CustomPortal[]): string[] {
+  const payers = [...SETTINGS_PAYERS];
+  const seen = new Set(payers.map((payer) => payer.toLowerCase()));
+  for (const portal of customPortals) {
+    for (const typed of portal.covers.split(/,|\band\b/)) {
+      const name = typed.trim();
+      const key = name.toLowerCase();
+      if (!name || seen.has(key) || seen.has(SAME_PAYER[key]?.toLowerCase() ?? '')) continue;
+      seen.add(key);
+      payers.push(name);
+    }
+  }
+  return payers;
+}
+
+const DEFAULT_PACKET = ['Visit note', 'Signed order'];
+
 export const DEFAULT_AGENTS: AgentTeam = {
-  response: { channels: [...WATCH_CHANNELS], checkEveryHours: 4, followUpDays: 5, onApproval: 'record', instructions: '' },
+  response: {
+    channels: [...WATCH_CHANNELS],
+    checkEveryHours: 4,
+    followUpDays: 5,
+    onApproval: 'record',
+    instructions: '',
+    checkEvery: { value: 4, unit: 'hours' },
+    followUpAfter: { value: 5, unit: 'days' },
+    timingByPayer: {},
+    notes: [],
+  },
   drafting: {
     startWhen: 'order_signed',
-    alwaysInclude: ['Visit note', 'Signed order'],
+    alwaysInclude: DEFAULT_PACKET,
     onMissing: 'task_provider',
     instructions: '',
+    packetByPayer: Object.fromEntries(SETTINGS_PAYERS.map((payer) => [payer, DEFAULT_PACKET])),
+    customDocuments: [],
+    notes: [],
   },
 };
 
@@ -109,19 +160,28 @@ export interface Portal {
   /** Who this sign-in reaches, shown during setup. */
   covers: string;
   payers: string[];
+  /** The portal's sign-in page, which the clinic can change in setup. */
+  url: string;
 }
 
 /** Keyed by where a request is submitted, which is not always the payer on the card. */
 export const PORTALS: Portal[] = [
-  { id: 'availity', name: 'Availity', covers: 'Aetna, BCBS, Humana', payers: ['Aetna', 'BCBS', 'Humana'] },
+  {
+    id: 'availity',
+    name: 'Availity',
+    covers: 'Aetna, BCBS, Humana',
+    payers: ['Aetna', 'BCBS', 'Humana'],
+    url: 'https://www.availity.com',
+  },
   {
     id: 'uhc',
     name: 'UnitedHealthcare Provider Portal',
     covers: 'UnitedHealthcare',
     payers: ['UHC', 'UnitedHealthcare'],
+    url: 'https://www.uhcprovider.com',
   },
-  { id: 'evicore', name: 'eviCore', covers: 'Reviews Cigna requests', payers: ['Cigna'] },
-  { id: 'medicare', name: 'Medicare Advantage portal', covers: 'Medicare', payers: ['Medicare'] },
+  { id: 'evicore', name: 'eviCore', covers: 'Reviews Cigna requests', payers: ['Cigna'], url: 'https://www.evicore.com' },
+  { id: 'medicare', name: 'Medicare Advantage portal', covers: 'Medicare', payers: ['Medicare'], url: '' },
 ];
 
 export function portalForPayer(payer: string): Portal {

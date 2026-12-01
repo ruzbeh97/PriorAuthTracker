@@ -98,10 +98,24 @@ const URGENCY: Partial<Record<AgentStage, number>> = {
   draft_ready: 4,
 };
 
+/** A request held where it was opened, so acting on it does not move it out from under the authorizer. */
+export interface Pinned {
+  recordId: string;
+  stage: AgentStage;
+}
+
+/** The stage that decides a request's agent and group: the one it was opened at, while it stays open. */
+export function placeOf(agentCase: AgentCase, pinned: Pinned | null = null): AgentStage {
+  return pinned?.recordId === agentCase.recordId ? pinned.stage : agentCase.stage;
+}
+
 /** One agent's rows in one group: the most pressing first where they wait on the authorizer, then the newest. */
-export function rowsIn(rows: Row[], agent: AgentId, group: GroupId, agent6 = false): Row[] {
+export function rowsIn(rows: Row[], agent: AgentId, group: GroupId, agent6 = false, pinned: Pinned | null = null): Row[] {
   return rows
-    .filter(({ agentCase }) => stageInfo(agentCase.stage).agent === agent && groupOf(agentCase.stage, agent6) === group)
+    .filter(({ agentCase }) => {
+      const place = placeOf(agentCase, pinned);
+      return stageInfo(place).agent === agent && groupOf(place, agent6) === group;
+    })
     .sort(
       (a, b) =>
         (URGENCY[a.agentCase.stage] ?? 9) - (URGENCY[b.agentCase.stage] ?? 9) ||

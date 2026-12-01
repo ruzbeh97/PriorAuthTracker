@@ -1,7 +1,7 @@
 import { ListTree } from 'lucide-react';
 import type { AgentCase } from '../agent/types';
 import { stageInfo, type AgentId } from '../agent3/model';
-import { groupOf, type GroupId } from './model';
+import { groupOf, placeOf, type GroupId, type Pinned } from './model';
 
 export type CardTab = 'activity' | 'log' | 'settings';
 
@@ -52,12 +52,13 @@ export interface Shown {
  * Acting on a request moves it to another group, and submitting one hands it to the other agent.
  * The open request stays open through both: its agent's card and its group are shown wherever it is now.
  */
-export function shownFor(view: AgentsView, cases: AgentCase[], agent6 = false): Shown {
+export function shownFor(view: AgentsView, cases: AgentCase[], agent6 = false, pinned: Pinned | null = null): Shown {
   const groups = new Set(view.openGroups);
   const row = view.openRow ? cases.find((agentCase) => agentCase.recordId === view.openRow) ?? null : null;
   if (!row) return { agent: view.openAgent, groups, row: null };
-  const agent = stageInfo(row.stage).agent;
-  groups.add(groupKey(agent, groupOf(row.stage, agent6)));
+  const place = placeOf(row, pinned);
+  const agent = stageInfo(place).agent;
+  groups.add(groupKey(agent, groupOf(place, agent6)));
   return { agent, groups, row };
 }
 

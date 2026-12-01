@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { CircleCheck, ClipboardCheck, Clock, FileText, Plus, Settings2, X } from 'lucide-react';
 import { OPEN_CREATE_AUTH_EVENT } from '../components/CreateAuthDrawer';
 import { useAgent } from '../agent/agentStore';
@@ -16,9 +16,11 @@ import {
   formatMinutes,
   groupOf,
   homeStats,
+  placeOf,
   minutesSaved,
   plural,
   type GroupId,
+  type Pinned,
   type Row,
 } from './model';
 import { Emblem } from './parts';
@@ -179,7 +181,14 @@ export default function AgentsHome({
   );
   const cases = useMemo(() => rows.map((row) => row.agentCase), [rows]);
   const agent6 = hasDraftingGroups(version);
-  const shown = shownFor(view, cases, agent6);
+  // Agent 6 keeps the open request in the group it was opened from until it is closed, so acting on a
+  // denial does not send it into "Agent working", which is for what the agent watches on its own.
+  const [pinned, setPinned] = useState<Pinned | null>(null);
+  const openCase = agent6 && view.openRow ? cases.find((agentCase) => agentCase.recordId === view.openRow) : undefined;
+  if ((openCase?.recordId ?? null) !== (pinned?.recordId ?? null)) {
+    setPinned(openCase ? { recordId: openCase.recordId, stage: openCase.stage } : null);
+  }
+  const shown = shownFor(view, cases, agent6, pinned);
   const reviewed = useMemo(() => new Set(view.reviewed), [view.reviewed]);
   const stats = homeStats(cases);
   const saved = minutesSaved(cases);
@@ -202,7 +211,7 @@ export default function AgentsHome({
   // a request that moved to the other agent took its card with it.
   const change = (next: (base: AgentsView, onScreen: Shown) => AgentsView) =>
     onViewChange((before) => {
-      const onScreen = shownFor(before, cases, agent6);
+      const onScreen = shownFor(before, cases, agent6, pinned);
       return next(settled(before, onScreen), onScreen);
     });
 
@@ -224,7 +233,8 @@ export default function AgentsHome({
       if (!base.openGroups.includes(key)) return { ...base, openGroups: [...base.openGroups, key] };
       // Closing the group the open request is in closes the request with it.
       const { row } = onScreen;
-      const holdsOpenRow = !!row && key === groupKey(stageInfo(row.stage).agent, groupOf(row.stage, agent6));
+      const place = row && placeOf(row, pinned);
+      const holdsOpenRow = !!place && key === groupKey(stageInfo(place).agent, groupOf(place, agent6));
       return {
         ...base,
         openGroups: base.openGroups.filter((entry) => entry !== key),
@@ -357,6 +367,7 @@ export default function AgentsHome({
                     tab={view.tabs[agent]}
                     openGroups={shown.groups}
                     openRow={shown.row?.recordId ?? null}
+                    pinned={pinned}
                     reviewed={reviewed}
                     selectedIds={selectedIds}
                     onToggle={() => toggleAgent(agent)}

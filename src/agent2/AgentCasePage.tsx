@@ -17,11 +17,11 @@ import {
   SubmitProgress,
 } from '../agent/AgentCasePanel';
 import { phaseStart, runLength } from '../agent/portalRun';
-import { hasExtensionsDue, hasPlainWording, usePrototypeVersion } from '../prototypeVersion';
+import { hasExtensionsDue, hasPlainWording, hasSplitWorkspace, usePrototypeVersion } from '../prototypeVersion';
 import { caseSummary, formatClock, stageChip } from '../agent/scripts';
 import type { AgentCase, AgentRun, Criterion } from '../agent/types';
 import { AgentChip, AgentMark } from '../agent/ui';
-import { withExtensionDue } from '../agent3/model';
+import { draftName, withExtensionDue } from '../agent3/model';
 import { PRIMARY_BUTTON } from '../agent3/styles';
 import { extensionRequestFor } from '../agent4/attention';
 import AgentBrowser, { type ReplayRequest } from './AgentBrowser';
@@ -243,6 +243,7 @@ export function DecisionCard({
   onOpenFiles,
   onEvidence,
   bare = false,
+  onReview,
 }: {
   agentCase: AgentCase;
   record: AuthRecord;
@@ -252,6 +253,8 @@ export function DecisionCard({
   onEvidence: (criterion: Criterion) => void;
   /** Leaves out the chip and step track, for a place that already shows them above the card. */
   bare?: boolean;
+  /** Opens the draft's documents for reading, where the page has no viewer of its own. */
+  onReview?: () => void;
 }) {
   const { state, actions } = useAgent();
   const { version } = usePrototypeVersion();
@@ -344,6 +347,16 @@ export function DecisionCard({
       </div>
       {!bare && agentCase.stage !== 'monitoring' && agentCase.stage !== 'extension_due' && <StageTrack stage={agentCase.stage} />}
       <p className="text-[13px] font-medium leading-5 text-text-primary">{caseSummary(agentCase, criteria, { plain })}</p>
+      {agentCase.stage === 'draft_ready' && onReview && (
+        <button
+          type="button"
+          onClick={onReview}
+          className="inline-flex h-8 items-center gap-1.5 self-start rounded-full border border-outline bg-white px-3.5 text-[13px] font-medium text-text-primary transition-colors hover:bg-surface-variant"
+        >
+          <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
+          Review the {draftName(agentCase)}
+        </button>
+      )}
       {body}
       <CriteriaPeek agentCase={agentCase} onEvidence={onEvidence} onOpenFiles={onOpenFiles} />
     </section>
@@ -394,7 +407,9 @@ export default function AgentCasePage({
   redesign = false,
 }: AgentCasePageProps) {
   const { on, state, actions } = useAgent();
-  const extensionsDue = hasExtensionsDue(usePrototypeVersion().version);
+  const { version: protoVersion } = usePrototypeVersion();
+  const extensionsDue = hasExtensionsDue(protoVersion);
+  const split = hasSplitWorkspace(protoVersion);
   const stored = on ? state.cases[record.id] : undefined;
   const agentCase = useMemo(
     () => (stored && extensionsDue ? withExtensionDue(stored, record) : stored),
@@ -471,6 +486,93 @@ export default function AgentCasePage({
     if (!agentCase) return;
     actions.sendChat(agentCase.recordId, `Add the ${doc.title} to the packet`, []);
   };
+
+  const docsPane = selected ? (
+        <>
+          <div className="flex shrink-0 items-center gap-2 border-b border-outline px-4 py-2">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-text-primary">{selected.title}</p>
+              <p className="truncate text-xs text-text-secondary">
+                {selected.source} · {selected.date} · {selected.pages} pg
+              </p>
+            </div>
+            {agentCase && (
+              <span
+                className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                  inPacket ? 'bg-[#e7eafd] text-primary' : 'bg-surface-variant text-text-secondary'
+                }`}
+              >
+                {inPacket ? 'In packet' : 'Not in packet'}
+              </span>
+            )}
+            <button
+              type="button"
+              aria-label="Previous document"
+              disabled={selectedIndex <= 0}
+              onClick={() => selectDoc(ordered[selectedIndex - 1].id)}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-surface-variant disabled:opacity-30"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="text-xs tabular-nums text-text-secondary">
+              {selectedIndex + 1} of {ordered.length}
+            </span>
+            <button
+              type="button"
+              aria-label="Next document"
+              disabled={selectedIndex >= ordered.length - 1}
+              onClick={() => selectDoc(ordered[selectedIndex + 1].id)}
+              className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-surface-variant disabled:opacity-30"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          {agentCase && (
+            <div className="flex shrink-0 items-start gap-2 border-b border-[#dfe3fb] bg-[#f6f7ff] px-4 py-2 text-[13px] leading-5 text-text-primary">
+              <span className="mt-0.5">
+                <AgentMark size={16} />
+              </span>
+              <div className="min-w-0 flex-1">
+                {selected.drafted ? (
+                  <p>The agent wrote this from the chart. Check it before you approve.</p>
+                ) : selected.supports.length > 0 ? (
+                  <>
+                    <p>Included as evidence for:</p>
+                    <ul className="list-disc pl-4 text-text-secondary">
+                      {selected.supports.map((row) => (
+                        <li key={row.id}>{row.label}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : inPacket ? (
+                  <p>Included as a supporting record for {record.payer.name}.</p>
+                ) : (
+                  <p className="text-text-secondary">
+                    Left out. {record.payer.name}'s criteria are covered without it.
+                  </p>
+                )}
+              </div>
+              {!inPacket && canAsk && (
+                <button
+                  type="button"
+                  onClick={() => askToAdd(selected)}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-outline bg-white px-3 text-xs font-medium text-text-primary hover:bg-surface-variant"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add to packet
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="min-h-0 flex-1 overflow-y-auto bg-surface-variant p-5">
+            <DocumentPreview document={selected} facility={record.facility} />
+          </div>
+        </>
+  ) : (
+    <div className="flex flex-1 items-center justify-center text-sm text-text-secondary">No documents yet.</div>
+  );
 
   return (
     <div className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-outline bg-white ${redesign ? 'afd' : ''}`}>
@@ -662,7 +764,24 @@ export default function AgentCasePage({
           )}
         </aside>
 
-        <section className="flex min-w-0 flex-1 flex-col">
+        <section className="@container/ws flex min-w-0 flex-1 flex-col">
+          {agentCase && split ? (
+            <div className="flex min-h-0 flex-1 flex-col @[720px]/ws:flex-row">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col border-b border-outline @[720px]/ws:border-b-0 @[720px]/ws:border-r">
+                <p className="flex h-9 shrink-0 items-center border-b border-outline px-4 text-sm font-medium text-text-primary">Documents</p>
+                {docsPane}
+              </div>
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <p className="flex h-9 shrink-0 items-center gap-1.5 border-b border-outline px-4 text-sm font-medium text-text-primary">
+                  Agent's browser
+                  {live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#b3261e]" />}
+                  {!live && recordings.length > 0 && <span className="text-xs font-normal text-text-secondary">({recordings.length})</span>}
+                </p>
+                <AgentBrowser key={recordings.length} agentCase={agentCase} record={record} replay={replay} home />
+              </div>
+            </div>
+          ) : (
+            <>
           {agentCase && (
             <div role="tablist" className="flex shrink-0 gap-4 border-b border-outline px-4">
               {(['documents', 'browser'] as CenterView[]).map((key) => (
@@ -687,91 +806,10 @@ export default function AgentCasePage({
           )}
           {agentCase && view === 'browser' ? (
             <AgentBrowser key={recordings.length} agentCase={agentCase} record={record} replay={replay} />
-          ) : selected ? (
-            <>
-              <div className="flex shrink-0 items-center gap-2 border-b border-outline px-4 py-2">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-text-primary">{selected.title}</p>
-                  <p className="truncate text-xs text-text-secondary">
-                    {selected.source} · {selected.date} · {selected.pages} pg
-                  </p>
-                </div>
-                {agentCase && (
-                  <span
-                    className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                      inPacket ? 'bg-[#e7eafd] text-primary' : 'bg-surface-variant text-text-secondary'
-                    }`}
-                  >
-                    {inPacket ? 'In packet' : 'Not in packet'}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  aria-label="Previous document"
-                  disabled={selectedIndex <= 0}
-                  onClick={() => selectDoc(ordered[selectedIndex - 1].id)}
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-surface-variant disabled:opacity-30"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <span className="text-xs tabular-nums text-text-secondary">
-                  {selectedIndex + 1} of {ordered.length}
-                </span>
-                <button
-                  type="button"
-                  aria-label="Next document"
-                  disabled={selectedIndex >= ordered.length - 1}
-                  onClick={() => selectDoc(ordered[selectedIndex + 1].id)}
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary hover:bg-surface-variant disabled:opacity-30"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
-              </div>
-
-              {agentCase && (
-                <div className="flex shrink-0 items-start gap-2 border-b border-[#dfe3fb] bg-[#f6f7ff] px-4 py-2 text-[13px] leading-5 text-text-primary">
-                  <span className="mt-0.5">
-                    <AgentMark size={16} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    {selected.drafted ? (
-                      <p>The agent wrote this from the chart. Check it before you approve.</p>
-                    ) : selected.supports.length > 0 ? (
-                      <>
-                        <p>Included as evidence for:</p>
-                        <ul className="list-disc pl-4 text-text-secondary">
-                          {selected.supports.map((row) => (
-                            <li key={row.id}>{row.label}</li>
-                          ))}
-                        </ul>
-                      </>
-                    ) : inPacket ? (
-                      <p>Included as a supporting record for {record.payer.name}.</p>
-                    ) : (
-                      <p className="text-text-secondary">
-                        Left out. {record.payer.name}'s criteria are covered without it.
-                      </p>
-                    )}
-                  </div>
-                  {!inPacket && canAsk && (
-                    <button
-                      type="button"
-                      onClick={() => askToAdd(selected)}
-                      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-outline bg-white px-3 text-xs font-medium text-text-primary hover:bg-surface-variant"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add to packet
-                    </button>
-                  )}
-                </div>
-              )}
-
-              <div className="min-h-0 flex-1 overflow-y-auto bg-surface-variant p-5">
-                <DocumentPreview document={selected} facility={record.facility} />
-              </div>
-            </>
           ) : (
-            <div className="flex flex-1 items-center justify-center text-sm text-text-secondary">No documents yet.</div>
+            docsPane
+          )}
+            </>
           )}
         </section>
       </div>

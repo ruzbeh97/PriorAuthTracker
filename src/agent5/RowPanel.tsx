@@ -3,10 +3,12 @@ import { ArrowUpRight, ChevronDown, ChevronUp, FileText } from 'lucide-react';
 import { CriteriaList } from '../agent/AgentCasePanel';
 import { criteriaWithRules, useAgent } from '../agent/agentStore';
 import { channelLabel, formatWhen, portalById } from '../agent/scripts';
-import { ACTOR_LABEL, actorOf, isLogEvent, nextStep } from '../agent3/model';
+import { ACTOR_LABEL, actorOf, draftName, isLogEvent, nextStep } from '../agent3/model';
 import { ActorAvatar } from '../agent3/parts';
-import { hasPlainWording, usePrototypeVersion } from '../prototypeVersion';
+import PacketReview from '../agent3/PacketReview';
+import { hasInlineDecisions, hasPlainWording, usePrototypeVersion } from '../prototypeVersion';
 import { afterNext, standing, type Row } from './model';
+import Standing from './Standing';
 import RowSteps from './steps';
 
 const LINK = 'text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary';
@@ -43,7 +45,9 @@ export default function RowPanel({
   onOpenRequest: () => void;
 }) {
   const { state, actions, level } = useAgent();
-  const plain = hasPlainWording(usePrototypeVersion().version);
+  const { version } = usePrototypeVersion();
+  const plain = hasPlainWording(version);
+  const [reviewing, setReviewing] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
@@ -57,6 +61,8 @@ export default function RowPanel({
   const portal = portalById(agentCase.portalId).name;
   // A watched approval has no step for the authorizer, so the panel is the left column alone.
   const idle = agentCase.stage === 'monitoring';
+  // Agent 6 lays out where a request stands the way its own page does.
+  const structured = hasInlineDecisions(version);
   const next = afterNext(nextStep(agentCase, state.setup, level, { plain }));
 
   // Opening a request, or its move to another group, should not leave its steps below the fold.
@@ -75,22 +81,28 @@ export default function RowPanel({
       className="sticky left-0 flex w-[100cqw] scroll-mt-14 flex-col gap-6 bg-[#fafafa] py-4 pl-[22px] pr-4 shadow-[inset_4px_0_0_0_#b9c4fb] @min-[860px]:flex-row"
     >
       <div className="min-w-0 flex-1">
-        <Heading first>Where things stand</Heading>
-        {standing(row, criteria, state.setup).map((line) => (
-          <p key={line} className={`mt-0.5 ${PROSE}`}>
-            {line}
-          </p>
-        ))}
-        {agentCase.stage === 'blocked' && agentCase.issue && (
-          <p className={`mt-0.5 ${PROSE}`}>
-            {portal} said: “{agentCase.issue.portalMessage}”
-          </p>
+        {structured ? (
+          <Standing row={row} criteria={criteria} plain={plain} />
+        ) : (
+          <>
+            <Heading first>Where things stand</Heading>
+            {standing(row, criteria, state.setup).map((line) => (
+              <p key={line} className={`mt-0.5 ${PROSE}`}>
+                {line}
+              </p>
+            ))}
+            {agentCase.stage === 'blocked' && agentCase.issue && (
+              <p className={`mt-0.5 ${PROSE}`}>
+                {portal} said: “{agentCase.issue.portalMessage}”
+              </p>
+            )}
+          </>
         )}
 
         <Heading>What to do next</Heading>
         <p className={`mt-0.5 ${PROSE}`}>{idle && !next.startsWith('No action') ? `No action required from you. ${next}` : next}</p>
 
-        {source && (
+        {source && !structured && (
           <>
             <Heading>Where this came from</Heading>
             <p className={`mt-0.5 ${PROSE}`}>
@@ -102,7 +114,7 @@ export default function RowPanel({
             </p>
           </>
         )}
-        {!source && agentCase.portalSourceAt && (
+        {!structured && !source && agentCase.portalSourceAt && (
           <>
             <Heading>Where this came from</Heading>
             <p className={`mt-0.5 ${PROSE}`}>
@@ -112,6 +124,11 @@ export default function RowPanel({
         )}
 
         <p className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1">
+          {hasInlineDecisions(version) && agentCase.stage === 'draft_ready' && (
+            <button type="button" onClick={() => setReviewing(true)} className={`inline-flex items-center gap-0.5 text-[13px] font-medium ${LINK}`}>
+              Review the {draftName(agentCase)}
+            </button>
+          )}
           <Disclosure open={filesOpen} onToggle={() => setFilesOpen((before) => !before)}>
             Criteria, packet, and chart files
           </Disclosure>
@@ -212,6 +229,7 @@ export default function RowPanel({
           />
         </div>
       )}
+      {reviewing && <PacketReview agentCase={agentCase} record={row.record} onClose={() => setReviewing(false)} />}
     </div>
   );
 }

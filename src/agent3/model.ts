@@ -1,6 +1,6 @@
 import { watchPhrase } from '../agent/agentStore';
-import { firstName, portalById } from '../agent/scripts';
-import type { AgentCase, AgentEvent, AgentLevel, AgentSetup, AgentStage, AgentTeam } from '../agent/types';
+import { PACKET_DOCUMENTS, SETTINGS_PAYERS, firstName, portalById, settingsPayers } from '../agent/scripts';
+import type { AgentCase, AgentEvent, AgentLevel, AgentSetup, AgentStage, AgentTeam, Interval } from '../agent/types';
 import { coverageFor } from '../agent4/schedule';
 import { EXPIRING_WITHIN_DAYS } from '../lifecycle';
 import type { AuthRecord } from '../types';
@@ -231,12 +231,16 @@ function plural(count: number, one: string, many = `${one}s`): string {
 }
 
 /** One line under a pipeline step: what is happening inside it. */
-/** `grouped` names a task out to anyone "waiting on others", for Agent 6. */
-export function phaseNote(phase: Phase, counts: StageCounts, grouped = false): string {
+/**
+ * `grouped` names a task out to anyone "waiting on others", for Agent 6. `withSends` counts the submissions the agent
+ * is entering on the build step, for Agent 6's strip, which has no "Being sent" step.
+ */
+export function phaseNote(phase: Phase, counts: StageCounts, grouped = false, withSends = false): string {
   const notes: string[] = [];
   switch (phase.id) {
     case 'build':
       if (counts.assembling > 0) notes.push(`${counts.assembling} being drafted now`);
+      if (withSends && counts.submitting > 0) notes.push(`${counts.submitting} being sent to the payer`);
       if (counts.needs_info > 0) notes.push(`${counts.needs_info} waiting on the provider for information`);
       return notes.join(' · ') || 'Nothing being prepared';
     case 'review':
@@ -308,7 +312,7 @@ export function liveWork(cases: AgentCase[], agent: AgentId): AgentCase[] {
   );
 }
 
-function draftingStatus(cases: AgentCase[], setup: AgentSetup): string {
+function draftingStatus(cases: AgentCase[], setup: AgentSetup, perPayer: boolean): string {
   const at = (stage: AgentStage) => cases.filter((agentCase) => agentCase.stage === stage);
   const submitting = at('submitting');
   const assembling = at('assembling');
@@ -358,6 +362,7 @@ function draftingStatus(cases: AgentCase[], setup: AgentSetup): string {
     );
   }
   if (lines.length > 0) return lines.slice(0, 2).join(' ');
+  if (perPayer) return "I'm caught up. I start the next draft when the next signed order comes in.";
   const trigger =
     setup.agents.drafting.startWhen === 'order_signed' ? 'an order is signed' : 'a request moves to Needs Authorization';
   return `I'm caught up. I start the next draft when ${trigger}.`;
@@ -406,9 +411,12 @@ function responseStatus(cases: AgentCase[], setup: AgentSetup): string {
     : 'Nothing is out with payers right now.';
 }
 
-/** What an agent would say if asked how things are going, built from the requests it holds. */
-export function statusLine(agent: AgentId, cases: AgentCase[], setup: AgentSetup): string {
-  return agent === 'drafting' ? draftingStatus(cases, setup) : responseStatus(cases, setup);
+/**
+ * What an agent would say if asked how things are going, built from the requests it holds.
+ * `perPayer` is for Agent 6, whose settings have no draft trigger to quote.
+ */
+export function statusLine(agent: AgentId, cases: AgentCase[], setup: AgentSetup, { perPayer = false }: { perPayer?: boolean } = {}): string {
+  return agent === 'drafting' ? draftingStatus(cases, setup, perPayer) : responseStatus(cases, setup);
 }
 
 /**
@@ -462,9 +470,60 @@ export function nextStep(
 
 const CHECK_EVERY: Record<number, string> = { 1: 'every hour', 4: 'every 4 hours', 24: 'once a day' };
 
+/** "Aetna and Cigna", or "4 payers" once the names would run long. */
+function payersPhrase(payers: string[]): string {
+  return payers.length <= 2 ? payers.join(' and ') : `${payers.length} payers`;
+}
+
+/** A document's name mid-sentence: "visit note", but "MRI report" keeps its capitals. */
+function docPhrase(name: string): string {
+  return /^[A-Z]{2}/.test(name) ? name : name.charAt(0).toLowerCase() + name.slice(1);
+}
+
+function amount({ value, unit }: Interval): string {
+  return `${value} ${value === 1 ? unit.slice(0, -1) : unit}`;
+}
+
+/** Agent 6's settings: a packet and timing for each payer, and instructions kept as a list. */
+function perPayerFacts(agent: AgentId, setup: AgentSetup): string[] {
+  const facts: string[] = [];
+  if (agent === 'drafting') {
+    const { packetByPayer, customDocuments, notes } = setup.agents.drafting;
+    const docs = [
+      ...PACKET_DOCUMENTS.map((name) => ({ key: name, name })),
+      ...customDocuments.map((doc) => ({ key: doc.id, name: doc.name })),
+    ];
+    const lists = SETTINGS_PAYERS.map((payer) => packetByPayer[payer] ?? []);
+    const common = docs.filter((doc) => lists.every((list) => list.includes(doc.key)));
+    const more = SETTINGS_PAYERS.filter((_payer, index) => lists[index].length > common.length);
+    if (common.length > 0) {
+      const names = common.map((doc) => docPhrase(doc.name));
+      facts.push(`Always adds ${names.length > 3 ? `${names.slice(0, 2).join(', ')}, and ${names.length - 2} more` : names.join(', ')}`);
+    }
+    if (more.length > 0) facts.push(`${common.length > 0 ? 'Adds more' : 'Adds documents'} for ${payersPhrase(more)}`);
+    if (notes.length > 0) facts.push(`Follows ${plural(notes.length, 'written instruction')}`);
+    return facts;
+  }
+  const { checkEvery, followUpAfter, timingByPayer, onApproval, notes } = setup.agents.response;
+  const own = settingsPayers(setup.customPortals).filter((payer) => timingByPayer[payer]?.checkEvery || timingByPayer[payer]?.followUpAfter);
+  facts.push(`Watches ${watchPhrase(setup, 'payer portals')}`);
+  facts.push(`Checks portals ${checkEvery.value === 1 ? `every ${checkEvery.unit.slice(0, -1)}` : `every ${amount(checkEvery)}`}`);
+  facts.push(`Follows up after ${amount(followUpAfter)}`);
+  if (own.length > 0) facts.push(`Own timing for ${payersPhrase(own)}`);
+  facts.push(onApproval === 'record' ? 'Records approvals on the tracker' : 'Asks you to confirm approvals');
+  if (notes.length > 0) facts.push(`Follows ${plural(notes.length, 'written instruction')}`);
+  return facts;
+}
+
 /** How an agent is set to behave, as short facts. The per-agent settings only apply on Level 2. */
-export function settingsFacts(agent: AgentId, setup: AgentSetup, level: AgentLevel): string[] {
+export function settingsFacts(
+  agent: AgentId,
+  setup: AgentSetup,
+  level: AgentLevel,
+  { perPayer = false }: { perPayer?: boolean } = {},
+): string[] {
   if (level !== 2) return [];
+  if (perPayer) return perPayerFacts(agent, setup);
   const facts: string[] = [];
   if (agent === 'drafting') {
     const { startWhen, alwaysInclude, onMissing, instructions } = setup.agents.drafting;
@@ -593,4 +652,9 @@ export function patientList(cases: AgentCase[], show = 2): string {
   const names = cases.map((agentCase) => agentCase.snapshot.patientName);
   if (names.length <= show) return names.join(' and ');
   return `${names.slice(0, show).join(', ')}, and ${names.length - show} more`;
+}
+
+/** What a draft is asking to send: an appeal, an extension, or a first request. */
+export function draftName(agentCase: AgentCase): string {
+  return agentCase.round === 'appeal' ? 'appeal' : agentCase.round === 'extension' ? 'extension request' : 'request';
 }

@@ -140,6 +140,24 @@ export function hasBareAgentHeader(version: PrototypeVersion): boolean {
   return version === 'AFD Agent 6';
 }
 
+/** Agent 6 opens Agent settings as a page in the tracker, with room to set things per payer. First-run setup stays a dialog. */
+export function hasSettingsPage(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/** Agent 6's portal setup keeps each portal's web address and lets the clinic add portals of its own. */
+export function hasPortalList(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/**
+ * Agent 6 shows a request's documents and the agent's browser side by side, with the browser resting on the
+ * payer portal's home page until the agent opens a session. Earlier versions toggle between the two.
+ */
+export function hasSplitWorkspace(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
 /** Agent 6 works a request from the agent's page: the request page's agent conversation and decision sit beside the list. */
 export function hasInlineDecisions(version: PrototypeVersion): boolean {
   return version === 'AFD Agent 6';
@@ -154,10 +172,28 @@ export function hasDraftingGroups(version: PrototypeVersion): boolean {
 }
 
 /**
+ * Agent 6's pipeline strip joins "Ready for you" and the stopped submissions into one tile owned by the
+ * authorizer, and counts the sends the drafting agent is still entering on "Being prepared" instead of a "Being sent" tile.
+ * The payer response agent's steps become what it handles on its own and what it needs from the authorizer,
+ * and the strip leaves out Agent 3's "Active approvals" tile.
+ */
+export function hasJoinedYourStep(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/**
  * Agent 6 hands a watched approval that is running out to the drafting agent as "Extension due",
  * where it waits for the authorizer to ask for the extension. Agent 3 leaves it with the payer response agent.
  */
 export function hasExtensionsDue(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6';
+}
+
+/**
+ * Agent 6's dashboard Activity shows only what went off script and what changes the day, each with a fix,
+ * beside a "Coming up" view of dates at risk. Agent 3 lists every step the agents logged.
+ */
+export function hasAttentionActivity(version: PrototypeVersion): boolean {
   return version === 'AFD Agent 6';
 }
 

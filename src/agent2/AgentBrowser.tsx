@@ -450,6 +450,68 @@ function PortalPage({ script, view, record, portalName, brand }: { script: Brows
 // Browser frame, cursor, and playback
 // ---------------------------------------------------------------------------
 
+function AddressBar({ url, children }: { url: string; children?: ReactNode }) {
+  return (
+    <div className="flex h-10 shrink-0 items-center gap-2 border-b border-[#e3e6ea] bg-[#f6f7f9] px-3">
+      <ChevronLeft className="h-4 w-4 text-[#9aa1a9]" />
+      <ChevronRight className="h-4 w-4 text-[#c7ccd1]" />
+      <RotateCw className="h-3.5 w-3.5 text-[#9aa1a9]" />
+      <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white px-3 text-[12px] text-[#4b5563] ring-1 ring-[#e3e6ea]">
+        <Lock className="h-3 w-3 shrink-0 text-[#6b7280]" />
+        <span className="truncate">{url}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** The payer portal's signed-out landing page, where the agent's browser rests before it opens a session. */
+function PortalHome({ portalId, record }: { portalId: string; record: AuthRecord }) {
+  const portal = portalById(portalId);
+  const brand = BRAND[portal.id] ?? BRAND.availity;
+  const url = portal.url || 'https://medicareadvantage.portal.example';
+  const nav = ['Home', 'Eligibility', 'Prior authorization', 'Claims', 'Resources'];
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-outline bg-white shadow-sm">
+      <AddressBar url={url} />
+      <div className="flex shrink-0 items-center gap-1 px-4 py-2 text-white" style={{ backgroundColor: brand }}>
+        <span className="mr-3 truncate text-[13px] font-semibold tracking-tight">{portal.name}</span>
+        <nav aria-label={`${portal.name} navigation`} className="flex min-w-0 items-center gap-3 overflow-hidden text-[11px] opacity-90">
+          {nav.map((item) => (
+            <span key={item} className="whitespace-nowrap">
+              {item}
+            </span>
+          ))}
+        </nav>
+        <span className="ml-auto shrink-0 rounded border border-white/60 px-2 py-0.5 text-[11px]">Sign in</span>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto bg-[#f9fafb] px-6 py-6">
+        <div className="mx-auto flex max-w-xl flex-col gap-4">
+          <div>
+            <p className="text-[17px] font-semibold text-[#111827]">Welcome to {portal.name}</p>
+            <p className="text-[12px] leading-4 text-[#6b7280]">Secure access for {record.facility} and other care providers.</p>
+          </div>
+          <div className="flex flex-col gap-3 rounded-lg border border-[#e5e7eb] bg-white p-5 shadow-sm">
+            <p className="text-[14px] font-semibold text-[#111827]">Sign in</p>
+            <span className="flex h-8 items-center rounded border border-[#cbd2d9] px-2 text-[12px] text-[#9ca3af]">Username</span>
+            <span className="flex h-8 items-center rounded border border-[#cbd2d9] px-2 text-[12px] text-[#9ca3af]">Password</span>
+            <span className="inline-flex h-8 items-center justify-center rounded text-[12px] font-medium text-white" style={{ backgroundColor: brand }}>
+              Sign in
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-[12px] text-[#374151]">
+            {['Check eligibility', 'Submit a prior authorization', 'Check request status'].map((item) => (
+              <span key={item} className="rounded border border-[#e5e7eb] bg-white px-3 py-2.5 leading-4">
+                {item}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function BrowserFrame({ script, time, record, portalId, live }: { script: BrowserScript; time: number; record: AuthRecord; portalId: string; live: boolean }) {
   const view = viewAt(script, time);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -481,14 +543,7 @@ function BrowserFrame({ script, time, record, portalId, live }: { script: Browse
         view.stopped ? 'border-[#b3261e] ring-2 ring-[#b3261e]/20' : 'border-outline'
       }`}
     >
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-[#e3e6ea] bg-[#f6f7f9] px-3">
-        <ChevronLeft className="h-4 w-4 text-[#9aa1a9]" />
-        <ChevronRight className="h-4 w-4 text-[#c7ccd1]" />
-        <RotateCw className="h-3.5 w-3.5 text-[#9aa1a9]" />
-        <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-full bg-white px-3 text-[12px] text-[#4b5563] ring-1 ring-[#e3e6ea]">
-          <Lock className="h-3 w-3 shrink-0 text-[#6b7280]" />
-          <span className="truncate">{browserUrl(script, view.page)}</span>
-        </div>
+      <AddressBar url={browserUrl(script, view.page)}>
         {view.stopped ? (
           <span className="shrink-0 rounded-full bg-[#fde8e7] px-2 py-0.5 text-[11px] font-medium text-[#b3261e]">Agent stopped</span>
         ) : live ? (
@@ -497,7 +552,7 @@ function BrowserFrame({ script, time, record, portalId, live }: { script: Browse
             Live
           </span>
         ) : null}
-      </div>
+      </AddressBar>
 
       <div ref={stageRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <PortalPage script={script} view={view} record={record} portalName={portal.name} brand={brand} />
@@ -649,7 +704,18 @@ function recordingLabel(run: AgentRun): string {
 }
 
 /** The agent's own browser: live while it submits, and every past session as a recording. */
-export default function AgentBrowser({ agentCase, record, replay }: { agentCase: AgentCase; record: AuthRecord; replay: ReplayRequest | null }) {
+export default function AgentBrowser({
+  agentCase,
+  record,
+  replay,
+  home = false,
+}: {
+  agentCase: AgentCase;
+  record: AuthRecord;
+  replay: ReplayRequest | null;
+  /** Rest on the portal's home page, rather than an empty message, until the agent opens a session. */
+  home?: boolean;
+}) {
   const recordings = agentCase.recordings ?? [];
   const [chosen, setChosen] = useState<{ runId: string; nonce: number } | null>(null);
   const live = agentCase.stage === 'submitting' ? agentCase.run : undefined;
@@ -696,6 +762,17 @@ export default function AgentBrowser({ agentCase, record, replay }: { agentCase:
           startAt={startAt}
           autoplay={!!request || !!chosen}
         />
+      ) : home ? (
+        <>
+          <div className="flex shrink-0 items-center gap-2 rounded-lg border border-[#dfe3fb] bg-[#f6f7ff] px-3 py-1.5 text-xs leading-4 text-text-secondary">
+            <AgentMark size={14} />
+            <span className="min-w-0 flex-1">
+              The agent hasn't opened {portalById(agentCase.portalId).name} for this request yet. When you approve the draft, you can
+              watch it sign in, fill the form, and upload the packet here. Every session is recorded.
+            </span>
+          </div>
+          <PortalHome portalId={agentCase.portalId} record={record} />
+        </>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
           <AgentMark size={28} />

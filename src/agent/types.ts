@@ -282,6 +282,26 @@ export interface RecordUpdate {
   at: string;
 }
 
+export type TimeUnit = 'minutes' | 'hours' | 'days';
+
+/** A length of time the clinic typed: "4 hours", "30 minutes". */
+export interface Interval {
+  value: number;
+  unit: TimeUnit;
+}
+
+/** One payer's timing where it differs from the agent's defaults. A missing field uses the default. */
+export interface PayerTiming {
+  checkEvery?: Interval;
+  followUpAfter?: Interval;
+}
+
+/** One instruction the clinic gave an agent, kept as its own line so it can be edited or deleted. */
+export interface AgentNote {
+  id: string;
+  text: string;
+}
+
 /** The agent that watches for the payer's answer once a request is submitted. */
 export interface ResponseAgentSettings {
   channels: SourceChannel[];
@@ -292,6 +312,14 @@ export interface ResponseAgentSettings {
   onApproval: 'record' | 'confirm';
   /** Free-text instructions from the clinic, followed on top of the settings. */
   instructions: string;
+  /** Agent 6: how often to check the portals, as the clinic typed it. */
+  checkEvery: Interval;
+  /** Agent 6: how long without a decision before following up with the payer. */
+  followUpAfter: Interval;
+  /** Agent 6: payers whose timing differs from the defaults, keyed by payer name. */
+  timingByPayer: Record<string, PayerTiming>;
+  /** Agent 6: the instructions as separate lines. `instructions` holds the same lines joined. */
+  notes: AgentNote[];
 }
 
 /** The agent that builds the request and packet. */
@@ -301,6 +329,22 @@ export interface DraftingAgentSettings {
   alwaysInclude: string[];
   onMissing: 'task_provider' | 'ask_me';
   instructions: string;
+  /**
+   * Agent 6: the documents added to each payer's packets, keyed by payer name. A built-in document is
+   * listed by its name, one the clinic described by its id.
+   */
+  packetByPayer: Record<string, string[]>;
+  /** Agent 6: document types the clinic described in its own words, for the agent to look for in the chart. */
+  customDocuments: CustomDocument[];
+  notes: AgentNote[];
+}
+
+export interface CustomDocument {
+  id: string;
+  /** The short name the agent gave it. */
+  name: string;
+  /** What the clinic wrote, which is what the agent matches against the chart. */
+  description: string;
 }
 
 export interface AgentTeam {
@@ -308,11 +352,25 @@ export interface AgentTeam {
   drafting: DraftingAgentSettings;
 }
 
+export interface CustomPortal {
+  id: string;
+  name: string;
+  url: string;
+  /** Payers the portal reaches, as the clinic typed them. */
+  covers: string;
+}
+
 export interface AgentSetup {
   emailAddress: string;
   emailConnected: boolean;
   /** Ids of the portals with a saved sign-in. */
   portals: string[];
+  /** Web addresses the clinic set for portals, keyed by portal id. A built-in portal without one uses its own. */
+  portalUrls: Record<string, string>;
+  /** Portals the clinic added beyond the built-in ones. */
+  customPortals: CustomPortal[];
+  /** Agent 6's demo connections that start out broken (see `BROKEN_CONNECTIONS`), once someone has reconnected them. */
+  reconnected: string[];
   complete: boolean;
   tutorialSeen: boolean;
   /** Requirements the clinic has learned for a payer, keyed by payer name. */

@@ -6,6 +6,7 @@ import {
   CLINIC,
   DEFAULT_AGENTS,
   PACKET_DOCUMENTS,
+  SETTINGS_PAYERS,
   SUBMIT_STEPS,
   WATCH_CHANNELS,
   approvalMessage,
@@ -29,7 +30,13 @@ import type {
   AgentEvent,
   AgentLevel,
   AgentRun,
+  AgentNote,
   AgentSetup,
+  CustomDocument,
+  CustomPortal,
+  Interval,
+  PayerTiming,
+  TimeUnit,
   AgentState,
   AgentTeam,
   AgentToast,
@@ -54,6 +61,9 @@ const DEFAULT_SETUP: AgentSetup = {
   emailAddress: CLINIC.email,
   emailConnected: false,
   portals: [],
+  portalUrls: {},
+  customPortals: [],
+  reconnected: [],
   complete: false,
   tutorialSeen: false,
   payerRules: {},
@@ -78,8 +88,13 @@ function parseAgents(value: unknown): AgentTeam {
   const channels = Array.isArray(response.channels)
     ? response.channels.filter((entry): entry is SourceChannel => WATCH_CHANNELS.includes(entry as SourceChannel))
     : base.response.channels;
+  const customDocuments = parseCustomDocuments(drafting.customDocuments);
+  const customNames = customDocuments.map((doc) => doc.name);
+  const known = [...PACKET_DOCUMENTS, ...customDocuments.map((doc) => doc.id)];
   const include = Array.isArray(drafting.alwaysInclude)
-    ? drafting.alwaysInclude.filter((entry): entry is string => PACKET_DOCUMENTS.includes(entry as string))
+    ? drafting.alwaysInclude.filter(
+        (entry): entry is string => PACKET_DOCUMENTS.includes(entry as string) || customNames.includes(entry as string),
+      )
     : base.drafting.alwaysInclude;
   return {
     response: {
@@ -88,14 +103,73 @@ function parseAgents(value: unknown): AgentTeam {
       followUpDays: pick(response.followUpDays, [3, 5, 7] as const, base.response.followUpDays),
       onApproval: pick(response.onApproval, ['record', 'confirm'] as const, base.response.onApproval),
       instructions: typeof response.instructions === 'string' ? response.instructions : '',
+      checkEvery: parseInterval(response.checkEvery, base.response.checkEvery),
+      followUpAfter: parseInterval(response.followUpAfter, base.response.followUpAfter),
+      timingByPayer: parseTimingByPayer(response.timingByPayer),
+      notes: parseNotes(response.notes, response.instructions),
     },
     drafting: {
       startWhen: pick(drafting.startWhen, ['order_signed', 'needs_auth'] as const, base.drafting.startWhen),
       alwaysInclude: include,
       onMissing: pick(drafting.onMissing, ['task_provider', 'ask_me'] as const, base.drafting.onMissing),
       instructions: typeof drafting.instructions === 'string' ? drafting.instructions : '',
+      packetByPayer: Object.fromEntries(
+        SETTINGS_PAYERS.map((payer) => {
+          const saved = (drafting.packetByPayer as Record<string, unknown> | undefined)?.[payer];
+          const list = Array.isArray(saved)
+            ? saved.filter((doc): doc is string => known.includes(doc as string))
+            : include.filter((doc) => PACKET_DOCUMENTS.includes(doc));
+          return [payer, list];
+        }),
+      ),
+      customDocuments,
+      notes: parseNotes(drafting.notes, drafting.instructions),
     },
   };
+}
+
+const TIME_UNITS: TimeUnit[] = ['minutes', 'hours', 'days'];
+
+function parseInterval(value: unknown, fallback: Interval): Interval {
+  const raw = (value && typeof value === 'object' ? value : {}) as { value?: unknown; unit?: unknown };
+  const amount = typeof raw.value === 'number' && Number.isFinite(raw.value) && raw.value > 0 ? raw.value : null;
+  return amount === null ? fallback : { value: amount, unit: pick(raw.unit, TIME_UNITS, fallback.unit) };
+}
+
+function parseTimingByPayer(value: unknown): Record<string, PayerTiming> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const timing: Record<string, PayerTiming> = {};
+  for (const [payer, entry] of Object.entries(value as Record<string, { checkEvery?: unknown; followUpAfter?: unknown }>)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const kept: PayerTiming = {};
+    if (entry.checkEvery) kept.checkEvery = parseInterval(entry.checkEvery, { value: 4, unit: 'hours' });
+    if (entry.followUpAfter) kept.followUpAfter = parseInterval(entry.followUpAfter, { value: 5, unit: 'days' });
+    if (kept.checkEvery || kept.followUpAfter) timing[payer] = kept;
+  }
+  return timing;
+}
+
+function parseCustomDocuments(value: unknown): CustomDocument[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (doc): doc is CustomDocument =>
+      !!doc && typeof doc.id === 'string' && typeof doc.name === 'string' && typeof doc.description === 'string' && doc.name.trim() !== '',
+  );
+}
+
+/** Saved notes, or the older free-text instructions split into one note per line. */
+function parseNotes(value: unknown, instructions: unknown): AgentNote[] {
+  if (Array.isArray(value)) {
+    return value.filter(
+      (note): note is AgentNote => !!note && typeof note.id === 'string' && typeof note.text === 'string' && note.text.trim() !== '',
+    );
+  }
+  if (typeof instructions !== 'string') return [];
+  return instructions
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((text, index) => ({ id: `note-${index}`, text }));
 }
 
 function parsePayerRules(value: unknown): Record<string, string[]> {
@@ -120,6 +194,23 @@ export function watchPhrase(setup: AgentSetup, portal: string): string {
   return `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
 }
 
+function parsePortalUrls(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+}
+
+function parseCustomPortals(value: unknown): CustomPortal[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (entry): entry is CustomPortal =>
+      !!entry &&
+      typeof entry.id === 'string' &&
+      typeof entry.name === 'string' &&
+      typeof entry.url === 'string' &&
+      typeof entry.covers === 'string',
+  );
+}
+
 function loadSetup(): AgentSetup {
   try {
     const raw = window.localStorage.getItem(SETUP_KEY);
@@ -129,6 +220,9 @@ function loadSetup(): AgentSetup {
       emailAddress: typeof parsed.emailAddress === 'string' ? parsed.emailAddress : DEFAULT_SETUP.emailAddress,
       emailConnected: parsed.emailConnected === true,
       portals: Array.isArray(parsed.portals) ? parsed.portals.filter((id: unknown) => typeof id === 'string') : [],
+      portalUrls: parsePortalUrls(parsed.portalUrls),
+      customPortals: parseCustomPortals(parsed.customPortals),
+      reconnected: Array.isArray(parsed.reconnected) ? parsed.reconnected.filter((id: unknown) => typeof id === 'string') : [],
       complete: parsed.complete === true,
       tutorialSeen: parsed.tutorialSeen === true,
       payerRules: parsePayerRules(parsed.payerRules),

@@ -20,6 +20,7 @@ import {
   hasAgentList,
   hasFullDay,
   hasReviewFixes,
+  hasSettingsPage,
   isRedesign,
   usePrototypeVersion,
 } from '../prototypeVersion';
@@ -32,6 +33,7 @@ import { parseAssigneeNames } from '../tasks';
 import { isAssigneeGroup } from '../assignees';
 import { stateChipStyle, useAuthStateConfig } from '../authStates';
 import { useAgent } from '../agent/agentStore';
+import AgentSettingsPage from '../agent/AgentSettingsPage';
 import { agentUpdateLanded, applyAgentUpdates } from '../agent/records';
 import { bucketFor } from '../agent/scripts';
 import AuthPackagePage from '../cart/AuthPackagePage';
@@ -45,7 +47,8 @@ import { bookedVisits, onDay } from '../agent4/schedule';
 import TodayPage from '../agent4/TodayPage';
 import { INITIAL_TODAY, TODAY_HOME, markDone, type TodayView } from '../agent4/view';
 import AgentsHome from '../agent5/AgentsHome';
-import { AGENT_LIST_TAB, INITIAL_AGENTS_VIEW, type AgentsView } from '../agent5/view';
+import { groupOf } from '../agent5/model';
+import { AGENT_LIST_TAB, INITIAL_AGENTS_VIEW, groupKey, type AgentsView } from '../agent5/view';
 import AfdBoard from '../afd/Board';
 import { CaseBrief, CaseStatus } from '../afd/CaseBrief';
 import AfdConsole from '../afd/Console';
@@ -59,7 +62,7 @@ import { queueOf } from '../afd42/queue';
 import { busyDayRecords, isBusyRecord } from '../agent/busyDay';
 import { initialPackage, type PackageState, type PackageUpdate, type PortalSubmission } from '../cart/packageState';
 import { AgentStatusCell, AgentTrackerHeader } from '../agent/TrackerAgent';
-import type { AgentCase, RecordUpdate } from '../agent/types';
+import type { AgentCase, AgentStage, RecordUpdate } from '../agent/types';
 
 // Agent edits to note-driven authorizations are handed to the app shell once. The shell keeps
 // those records, so replaying an edit after the tracker remounts would undo later changes.
@@ -748,10 +751,26 @@ export default function PriorAuthTracker2({
   const agentList = hasAgentList(version) && listTab && !agent.state.tutorial.active;
   const agentListRows = agentList && listLayout === 'list';
   const agentPage = (id: AgentId): DashboardView => ({ kind: 'agent', agent: id, stages: null, selected: null, tab: 'requests' });
-  const openListAgent = (id: AgentId) => {
+  const openListAgent = (id: AgentId, stages?: AgentStage[] | null) => {
     setListTab(true);
-    setAgentsView((before) => ({ ...before, openAgent: id, openRow: null }));
-    setDashboardView(listLayout === 'page' ? agentPage(id) : { kind: 'home' });
+    // A step of the pipeline opens the list with just the groups that hold its requests.
+    const groups = (stages ?? []).map((stage) => groupKey(id, groupOf(stage, true)));
+    setAgentsView((before) => ({
+      ...before,
+      openAgent: id,
+      openRow: null,
+      openGroups: [
+        ...new Set([...(stages ? before.openGroups.filter((key) => !key.startsWith(`${id}:`)) : before.openGroups), ...groups]),
+      ],
+    }));
+    if (stages) setListLayout('list');
+    setDashboardView(listLayout === 'page' && !stages ? agentPage(id) : { kind: 'home' });
+  };
+  const openListRow = (recordId: string) => {
+    setListTab(true);
+    setListLayout('list');
+    setAgentsView((before) => ({ ...before, openRow: recordId }));
+    setDashboardView({ kind: 'home' });
   };
   const changeListLayout = (next: AgentListLayout) => {
     setListLayout(next);
@@ -1342,6 +1361,14 @@ export default function PriorAuthTracker2({
     return item ? <CaseStatus item={item} /> : null;
   };
 
+  if (hasSettingsPage(version) && agent.state.setupModal.open && agent.state.setup.complete) {
+    return (
+      <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
+        <AgentSettingsPage />
+      </main>
+    );
+  }
+
   if (hasAgentCasePage(version) && selectedRecord) {
     return (
       <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
@@ -1523,6 +1550,7 @@ export default function PriorAuthTracker2({
             onOpenRecord={setSelectedRecordId}
             second={hasAgentList(version) ? { ...AGENT_LIST_TAB, onSelect: () => setListTab(true) } : undefined}
             onSeeAll={hasAgentList(version) ? openListAgent : undefined}
+            onOpenInList={hasAgentList(version) ? openListRow : undefined}
           />
         )}
       </main>

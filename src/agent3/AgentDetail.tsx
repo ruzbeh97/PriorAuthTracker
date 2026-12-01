@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Check, CircleAlert, FileText, Settings2 } from '
 import AgentCharacter from '../agent/AgentCharacter';
 import { StageTrack, SubmitProgress } from '../agent/AgentCasePanel';
 import { criteriaWithRules, useAgent } from '../agent/agentStore';
-import { hasBareAgentHeader, hasDraftingGroups, hasExtensionsDue, hasInlineDecisions, hasPlainWording, usePrototypeVersion } from '../prototypeVersion';
+import { hasBareAgentHeader, hasDraftingGroups, hasExtensionsDue, hasInlineDecisions, hasPlainWording, hasSettingsPage, usePrototypeVersion } from '../prototypeVersion';
 import type { AuthRecord } from '../types';
 import AgentChat from '../agent2/AgentChat';
 import { DecisionCard } from '../agent2/AgentCasePage';
@@ -39,6 +39,7 @@ import {
   type FeedItem,
 } from './model';
 import { ActorAvatar, FeedRow, MiniTrack, TurnDot } from './parts';
+import PacketReview from './PacketReview';
 import QueryContainer from './QueryContainer';
 import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON, SECTION_LABEL, TEXT_BUTTON } from './styles';
 
@@ -208,6 +209,7 @@ function RequestWorkspace({
   const chip = stageChip(agentCase);
   const { snapshot } = agentCase;
   const openRequest = () => onOpenRecord(agentCase.recordId);
+  const [reviewing, setReviewing] = useState(false);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -242,9 +244,11 @@ function RequestWorkspace({
             onReplay={openRequest}
             onOpenFiles={openRequest}
             onEvidence={openRequest}
+            onReview={() => setReviewing(true)}
           />
         }
       />
+      {reviewing && <PacketReview agentCase={agentCase} record={record} onClose={() => setReviewing(false)} />}
     </div>
   );
 }
@@ -317,7 +321,7 @@ export default function AgentDetail({
   const selected = listed.find((agentCase) => agentCase.recordId === (view.selected ?? (inline ? pinned : null))) ?? listed[0];
   if (inline && selected && !view.selected && selected.recordId !== pinned) setPinned(selected.recordId);
   const selectedRecord = selected && records.find((record) => record.id === selected.recordId);
-  const facts = settingsFacts(agent, state.setup, level);
+  const facts = settingsFacts(agent, state.setup, level, { perPayer: hasSettingsPage(version) });
   const levelLine = AGENT_LEVELS.find((entry) => entry.level === level)?.agent[agent === 'drafting' ? 0 : 1];
   const character = levels && state.setup.showCharacter;
   const update = (patch: Partial<AgentView>) => onViewChange({ ...view, ...patch });
@@ -357,52 +361,54 @@ export default function AgentDetail({
         </div>
       </div>
 
-      <section aria-label={profile.name} className={`flex items-center gap-5 px-5 py-4 ${CARD}`}>
-        {character ? (
-          <AgentCharacter variant={profile.variant} className="h-[132px] w-[102px] shrink-0" />
-        ) : (
-          <ActorAvatar actor={agent} size={64} />
-        )}
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-medium leading-7 text-text-primary">{profile.name}</h1>
-            <span className="rounded-md bg-[#eceef6] px-1.5 text-xs font-medium leading-5 text-text-secondary">
-              Agent {profile.number}
-            </span>
-          </div>
-          <p className="text-[13px] leading-5 text-text-secondary">{profile.role}</p>
-          <p className={`self-start rounded-lg px-3 py-2 text-[13px] leading-5 text-text-primary ${BUBBLE[agent]}`}>
-            {statusLine(agent, cases, state.setup)}
-          </p>
-          {!bareHeader && (
-            <ul className="flex flex-wrap items-center gap-1.5">
-              {levels && levelLine && (
-                <li className="rounded-md bg-[#e7eafd] px-2 py-0.5 text-xs leading-5 text-[#1d2a6b]">
-                  <span className="font-medium text-primary">
-                    Level {level} · {levelName(level)}:
-                  </span>{' '}
-                  {levelLine}
-                </li>
-              )}
-              {facts.map((fact) => (
-                <li key={fact} className="rounded-md border border-outline bg-white px-2 py-0.5 text-xs leading-5 text-text-secondary">
-                  {fact}
-                </li>
-              ))}
-            </ul>
+      {!inline && (
+        <section aria-label={profile.name} className={`flex items-center gap-5 px-5 py-4 ${CARD}`}>
+          {character ? (
+            <AgentCharacter variant={profile.variant} className="h-[132px] w-[102px] shrink-0" />
+          ) : (
+            <ActorAvatar actor={agent} size={64} />
           )}
-        </div>
-        {levels && (
-          <button
-            type="button"
-            onClick={() => (level === 2 ? actions.openSetup(AGENTS_STEP, agent) : actions.openSetup(LEVEL_STEP))}
-            className={`self-start ${SECONDARY_BUTTON}`}
-          >
-            <Settings2 className="h-3.5 w-3.5" strokeWidth={2} />
-            {level === 2 ? 'Edit settings' : 'Change level'}
-          </button>
-        )}
-      </section>
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-medium leading-7 text-text-primary">{profile.name}</h1>
+              <span className="rounded-md bg-[#eceef6] px-1.5 text-xs font-medium leading-5 text-text-secondary">
+                Agent {profile.number}
+              </span>
+            </div>
+            <p className="text-[13px] leading-5 text-text-secondary">{profile.role}</p>
+            <p className={`self-start rounded-lg px-3 py-2 text-[13px] leading-5 text-text-primary ${BUBBLE[agent]}`}>
+              {statusLine(agent, cases, state.setup, { perPayer: hasSettingsPage(version) })}
+            </p>
+            {!bareHeader && (
+              <ul className="flex flex-wrap items-center gap-1.5">
+                {levels && levelLine && (
+                  <li className="rounded-md bg-[#e7eafd] px-2 py-0.5 text-xs leading-5 text-[#1d2a6b]">
+                    <span className="font-medium text-primary">
+                      Level {level} · {levelName(level)}:
+                    </span>{' '}
+                    {levelLine}
+                  </li>
+                )}
+                {facts.map((fact) => (
+                  <li key={fact} className="rounded-md border border-outline bg-white px-2 py-0.5 text-xs leading-5 text-text-secondary">
+                    {fact}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {levels && (
+            <button
+              type="button"
+              onClick={() => (level === 2 ? actions.openSetup(AGENTS_STEP, agent) : actions.openSetup(LEVEL_STEP))}
+              className={`self-start ${SECONDARY_BUTTON}`}
+            >
+              <Settings2 className="h-3.5 w-3.5" strokeWidth={2} />
+              {level === 2 ? 'Edit settings' : 'Change level'}
+            </button>
+          )}
+        </section>
+      )}
 
       <div role="tablist" aria-label="Show" className="flex items-center gap-5 border-b border-outline">
         {(
@@ -473,7 +479,7 @@ export default function AgentDetail({
           </div>
 
           {selected ? (
-            <div className={`flex ${inline ? 'h-[calc(100vh-460px)] min-h-[520px] items-stretch overflow-hidden' : 'items-start'} ${CARD}`}>
+            <div className={`flex ${inline ? 'h-[calc(100vh-295px)] min-h-[520px] items-stretch overflow-hidden' : 'items-start'} ${CARD}`}>
               <ul
                 aria-label="Requests"
                 className={`flex w-[340px] shrink-0 flex-col divide-y divide-outline self-stretch border-r border-outline @max-[1000px]:w-[270px] ${inline ? 'overflow-y-auto overscroll-contain' : ''}`}

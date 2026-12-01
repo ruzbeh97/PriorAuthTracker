@@ -2,7 +2,16 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } 
 import { ArrowRight, ChevronRight, LayoutDashboard, PanelTop, Plus, Rows3, Table2, type LucideIcon } from 'lucide-react';
 import type { AuthRecord } from '../types';
 import { OPEN_CREATE_AUTH_EVENT } from '../components/CreateAuthDrawer';
-import { hasAgentEmblems, hasDraftingGroups, hasExtensionsDue, hasFullDay, usePrototypeVersion } from '../prototypeVersion';
+import {
+  hasAgentEmblems,
+  hasAttentionActivity,
+  hasDraftingGroups,
+  hasExtensionsDue,
+  hasFullDay,
+  hasJoinedYourStep,
+  hasSettingsPage,
+  usePrototypeVersion,
+} from '../prototypeVersion';
 import AgentCharacter, { WaitingWaterCharacter, WritingFlameCharacter } from '../agent/AgentCharacter';
 import { criteriaWithRules, useAgent } from '../agent/agentStore';
 import {
@@ -18,6 +27,7 @@ import {
 import type { AgentCase, AgentStage } from '../agent/types';
 import { AgentChip, Spinner } from '../agent/ui';
 import AgentDetail from './AgentDetail';
+import AttentionPanel from './AttentionPanel';
 import {
   AGENTS,
   PHASES,
@@ -129,50 +139,227 @@ const OWNER_LABEL: Record<AgentId | 'you', string> = {
   you: 'You',
 };
 
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** One half of the authorizer's tile: a count and step name that open the list at that step's requests. */
+function YourStepGroup({
+  count,
+  title,
+  note,
+  onOpen,
+}: {
+  count: number;
+  title: string;
+  note: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="row-span-2 grid min-w-0 grid-rows-subgrid gap-y-0.5 rounded-lg px-2 pb-1.5 pt-0.5 text-left transition-colors hover:bg-[#f6f7ff]"
+    >
+      <span className="flex items-baseline gap-2">
+        <span className="text-[28px] leading-9 tabular-nums text-text-primary">{count}</span>
+        <span className="text-sm font-medium text-text-primary">{title}</span>
+      </span>
+      <span className="line-clamp-2 text-xs leading-4 text-text-secondary">{note}</span>
+    </button>
+  );
+}
+
+/** Agent 6: everything on the strip that waits on the authorizer, drafts to approve beside submissions the agent stopped. */
+function YourStep({ counts, onOpenAgent }: { counts: StageCounts; onOpenAgent: OpenAgent }) {
+  const review = [
+    counts.draft_ready > 0 && `${plural(counts.draft_ready, 'draft')} to approve`,
+    counts.extension_due > 0 && `${plural(counts.extension_due, 'extension')} due`,
+  ].filter(Boolean);
+  return (
+    <div role="group" aria-label="Your step" className="flex min-w-[248px] flex-[2] flex-col px-2 pb-1.5 pt-3">
+      <span className="flex items-center gap-1.5 px-2 text-xs leading-4 text-text-secondary">
+        <YoursFrom agent="drafting" />
+      </span>
+      {/* The halves share rows, so their counts and lines start level when only one title wraps. */}
+      <span className="grid flex-1 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] grid-rows-[auto_1fr] gap-y-0.5">
+        <YourStepGroup
+          count={counts.draft_ready + counts.extension_due}
+          title="Ready for you"
+          note={review.join(' · ') || 'No drafts waiting'}
+          onOpen={() => onOpenAgent('drafting', ['draft_ready', 'extension_due'])}
+        />
+        <span className="row-span-2 mx-0.5 my-2 w-px bg-outline" />
+        <YourStepGroup
+          count={counts.blocked}
+          title="Stopped sending"
+          note={
+            counts.blocked > 0
+              ? `The agent needs you to unblock ${counts.blocked === 1 ? 'it' : 'them'}`
+              : 'Nothing stopped'
+          }
+          onOpen={() => onOpenAgent('drafting', ['blocked'])}
+        />
+      </span>
+    </div>
+  );
+}
+
+/** One step on the strip: who moves it, how many requests are on it, and what is happening inside it. */
+function StepTile({
+  owner,
+  count,
+  title,
+  note,
+  onOpen,
+}: {
+  owner: ReactNode;
+  count: number;
+  title: string;
+  note: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex min-w-[124px] flex-1 flex-col gap-0.5 px-4 py-3 text-left transition-colors first:rounded-l-[10px] last:rounded-r-[10px] hover:bg-[#f6f7ff]"
+    >
+      <span className="flex items-center gap-1.5 text-xs leading-4 text-text-secondary">{owner}</span>
+      <span className="flex items-baseline gap-2">
+        <span className="text-[28px] leading-9 tabular-nums text-text-primary">{count}</span>
+        <span className="text-sm font-medium text-text-primary">{title}</span>
+      </span>
+      <span className="line-clamp-2 text-xs leading-4 text-text-secondary">{note}</span>
+    </button>
+  );
+}
+
+function Owner({ actor }: { actor: AgentId | 'you' }) {
+  return (
+    <>
+      <ActorAvatar actor={actor} size={16} />
+      <span className="truncate">{OWNER_LABEL[actor]}</span>
+    </>
+  );
+}
+
+/** Work that is the authorizer's, with the mark of the agent that handed it over. */
+function YoursFrom({ agent }: { agent: AgentId }) {
+  return (
+    <>
+      <Owner actor="you" />
+      <span className="shrink-0">· from</span>
+      <ActorAvatar actor={agent} size={14} />
+    </>
+  );
+}
+
+const CHEVRON = <ChevronRight className="h-4 w-4 shrink-0 self-center text-black/25" strokeWidth={2} />;
+
+/**
+ * Agent 6: the payer response agent's requests split by whether staff have to act. An approval stays the
+ * authorizer's while its scheduling text waits to be sent or the patient's reply waits to be moved on.
+ */
+function PayerSteps({ cases, counts, onOpenAgent }: { cases: AgentCase[]; counts: StageCounts; onOpenAgent: OpenAgent }) {
+  const approvals = cases.filter((agentCase) => agentCase.stage === 'approved');
+  const texts = approvals.filter((agentCase) => agentCase.patientNotice === 'drafted').length;
+  const replies = approvals.filter((agentCase) => agentCase.patientNotice === 'replied').length;
+  const saved = approvals.length - texts - replies;
+  // Named the way the list labels these rows, so the count adds up to the groups the tile opens.
+  const working = [
+    counts.awaiting_payer > 0 && `${counts.awaiting_payer} waiting on payer`,
+    counts.monitoring > 0 && `${counts.monitoring} watching`,
+    counts.p2p_requested > 0 && `${counts.p2p_requested} waiting on others`,
+    saved > 0 && `${saved} approved and saved`,
+  ].filter(Boolean);
+  const yours = [
+    counts.confirm_update > 0 && `${counts.confirm_update} to confirm`,
+    counts.denied > 0 && `${counts.denied} denied`,
+    texts > 0 && `${plural(texts, 'patient text')} to send`,
+    replies > 0 && `${plural(replies, 'patient')} ready to schedule`,
+  ].filter(Boolean);
+  return (
+    <>
+      <StepTile
+        owner={<Owner actor="response" />}
+        count={counts.awaiting_payer + counts.monitoring + counts.p2p_requested + saved}
+        title="No action needed"
+        note={working.join(' · ') || 'Nothing with the agent'}
+        onOpen={() =>
+          onOpenAgent('response', ['awaiting_payer', 'monitoring', 'p2p_requested', ...(saved > 0 ? ['approved' as const] : [])])
+        }
+      />
+      {CHEVRON}
+      <StepTile
+        owner={<YoursFrom agent="response" />}
+        count={counts.confirm_update + counts.denied + texts + replies}
+        title="Back from the payer"
+        note={yours.join(' · ') || 'Nothing needs you'}
+        onOpen={() =>
+          onOpenAgent('response', ['confirm_update', 'denied', ...(texts + replies > 0 ? ['approved' as const] : [])])
+        }
+      />
+    </>
+  );
+}
+
 /** Every open request by the step it is on, with who moves it through that step. */
-function Pipeline({ counts, onOpenAgent }: { counts: StageCounts; onOpenAgent: OpenAgent }) {
-  const grouped = hasDraftingGroups(usePrototypeVersion().version);
+function Pipeline({ cases, counts, onOpenAgent }: { cases: AgentCase[]; counts: StageCounts; onOpenAgent: OpenAgent }) {
+  const { version } = usePrototypeVersion();
+  const grouped = hasDraftingGroups(version);
+  const joined = hasJoinedYourStep(version);
   return (
     <section aria-label="Requests by step" className={`flex items-stretch overflow-x-auto ${CARD}`}>
-      {PHASES.map((phase, index) => {
-        const total = phase.stages.reduce((sum, stage) => sum + counts[stage], 0);
+      {/* With stopped submissions on the authorizer's tile, the sends still going are the drafting agent's own work. */}
+      {PHASES.filter((phase) => !joined || (phase.id !== 'submit' && phase.id !== 'done')).map((phase, index) => {
+        const chevron = index > 0 && CHEVRON;
+        if (joined && (phase.id === 'review' || phase.id === 'payer')) {
+          return (
+            <Fragment key={phase.id}>
+              {chevron}
+              {phase.id === 'review' ? (
+                <YourStep counts={counts} onOpenAgent={onOpenAgent} />
+              ) : (
+                <PayerSteps cases={cases} counts={counts} onOpenAgent={onOpenAgent} />
+              )}
+            </Fragment>
+          );
+        }
+        const stages: AgentStage[] = joined && phase.id === 'build' ? [...phase.stages, 'submitting'] : phase.stages;
         return (
           <Fragment key={phase.id}>
-            {index > 0 && <ChevronRight className="h-4 w-4 shrink-0 self-center text-black/25" strokeWidth={2} />}
-            <button
-              type="button"
-              onClick={() => onOpenAgent(phase.agent, phase.stages)}
-              className="flex min-w-[124px] flex-1 flex-col gap-0.5 px-4 py-3 text-left transition-colors first:rounded-l-[10px] hover:bg-[#f6f7ff]"
-            >
-              <span className="flex items-center gap-1.5 text-xs leading-4 text-text-secondary">
-                <ActorAvatar actor={phase.owner} size={16} />
-                <span className="truncate">{OWNER_LABEL[phase.owner]}</span>
-              </span>
-              <span className="flex items-baseline gap-2">
-                <span className="text-[28px] leading-9 tabular-nums text-text-primary">{total}</span>
-                <span className="text-sm font-medium text-text-primary">{phase.title}</span>
-              </span>
-              <span className="line-clamp-2 text-xs leading-4 text-text-secondary">{phaseNote(phase, counts, grouped)}</span>
-            </button>
+            {chevron}
+            <StepTile
+              owner={<Owner actor={phase.owner} />}
+              count={stages.reduce((sum, stage) => sum + counts[stage], 0)}
+              title={phase.title}
+              note={phaseNote(phase, counts, grouped, joined)}
+              onOpen={() => onOpenAgent(phase.agent, stages)}
+            />
           </Fragment>
         );
       })}
-      <span className="my-3 w-px shrink-0 bg-outline" />
-      <button
-        type="button"
-        onClick={() => onOpenAgent('response', ['monitoring'])}
-        className="flex min-w-[124px] flex-1 flex-col gap-0.5 rounded-r-[10px] px-4 py-3 text-left transition-colors hover:bg-[#f6f7ff]"
-      >
-        <span className="flex items-center gap-1.5 text-xs leading-4 text-text-secondary">
-          <ActorAvatar actor="response" size={16} />
-          <span className="truncate">After approval</span>
-        </span>
-        <span className="flex items-baseline gap-2">
-          <span className="text-[28px] leading-9 tabular-nums text-text-secondary">{counts.monitoring}</span>
-          <span className="text-sm font-medium text-text-secondary">Active approvals</span>
-        </span>
-        <span className="line-clamp-2 text-xs leading-4 text-text-secondary">Agent tracks visits used and end dates</span>
-      </button>
+      {!joined && (
+        <>
+          <span className="my-3 w-px shrink-0 bg-outline" />
+          <button
+            type="button"
+            onClick={() => onOpenAgent('response', ['monitoring'])}
+            className="flex min-w-[124px] flex-1 flex-col gap-0.5 rounded-r-[10px] px-4 py-3 text-left transition-colors hover:bg-[#f6f7ff]"
+          >
+            <span className="flex items-center gap-1.5 text-xs leading-4 text-text-secondary">
+              <ActorAvatar actor="response" size={16} />
+              <span className="truncate">After approval</span>
+            </span>
+            <span className="flex items-baseline gap-2">
+              <span className="text-[28px] leading-9 tabular-nums text-text-secondary">{counts.monitoring}</span>
+              <span className="text-sm font-medium text-text-secondary">Active approvals</span>
+            </span>
+            <span className="line-clamp-2 text-xs leading-4 text-text-secondary">Agent tracks visits used and end dates</span>
+          </button>
+        </>
+      )}
     </section>
   );
 }
@@ -232,7 +419,7 @@ function AgentCard({
   onOpenAgent: OpenAgent;
   onOpenRecord: OpenRecord;
   /** Where "See all work" goes instead of the agent's page, for an edition with another view of the agents. */
-  onSeeAll?: (agent: AgentId) => void;
+  onSeeAll?: (agent: AgentId, stages?: AgentStage[] | null) => void;
 }) {
   const { state } = useAgent();
   const profile = AGENTS[agent];
@@ -269,7 +456,7 @@ function AgentCard({
       </button>
 
       <p className={`mx-4 mt-3 rounded-lg px-3 py-2 text-[13px] leading-5 text-text-primary ${BUBBLE[agent]}`}>
-        {statusLine(agent, cases, state.setup)}
+        {statusLine(agent, cases, state.setup, { perPayer: hasSettingsPage(version) })}
       </p>
 
       {liveWork(cases, agent)
@@ -286,7 +473,7 @@ function AgentCard({
               <button
                 type="button"
                 disabled={count === 0}
-                onClick={() => onOpenAgent(agent, info.stages)}
+                onClick={() => (onSeeAll ? onSeeAll(agent, info.stages) : onOpenAgent(agent, info.stages))}
                 className="group flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left transition-colors enabled:hover:bg-[#f6f7ff]"
               >
                 <TurnDot turn={info.turn} agent={agent} active={count > 0} />
@@ -518,21 +705,32 @@ function ActivityPanel({
   );
 }
 
+const ACTIVITY_SPAN = '@min-[720px]:col-span-2 @min-[1000px]:col-span-3 @min-[1600px]:col-span-1';
+
 function Home({
   cases,
+  records,
   onOpenAgent,
   onOpenRecord,
   onSeeAll,
+  onOpenInList,
 }: {
   cases: AgentCase[];
+  records: AuthRecord[];
   onOpenAgent: OpenAgent;
   onOpenRecord: OpenRecord;
-  onSeeAll?: (agent: AgentId) => void;
+  onSeeAll?: (agent: AgentId, stages?: AgentStage[] | null) => void;
+  onOpenInList?: OpenRecord;
 }) {
   const { levels, state } = useAgent();
+  // The tour walks into a request's own page from these rows, so it keeps that path.
+  const openQueued = onOpenInList && !state.tutorial.active ? onOpenInList : onOpenRecord;
+  const listOut = onSeeAll && !state.tutorial.active ? onSeeAll : undefined;
   const counts = useMemo(() => countByStage(cases), [cases]);
+  const { version } = usePrototypeVersion();
   // Agent 6 draws its agents as marks, so its cards carry no characters.
-  const emblems = hasAgentEmblems(usePrototypeVersion().version);
+  const emblems = hasAgentEmblems(version);
+  const attention = hasAttentionActivity(version);
   const character = levels && state.setup.showCharacter && !emblems;
   const open = cases.length - counts.approved - counts.monitoring;
   const portalCount = state.setup.portals.length;
@@ -553,7 +751,7 @@ function Home({
         </p>
       </div>
 
-      <Pipeline counts={counts} onOpenAgent={onOpenAgent} />
+      <Pipeline cases={cases} counts={counts} onOpenAgent={onSeeAll && !state.tutorial.active ? onSeeAll : onOpenAgent} />
 
       <div
         className={`grid grid-cols-1 items-start gap-4 @min-[720px]:grid-cols-2 @min-[1000px]:grid-cols-3 @min-[1600px]:grid-cols-[1fr_1fr_1fr_minmax(360px,0.85fr)] ${
@@ -566,8 +764,8 @@ function Home({
           counts={counts}
           character={character}
           onOpenAgent={onOpenAgent}
-          onOpenRecord={onOpenRecord}
-          onSeeAll={onSeeAll}
+          onOpenRecord={openQueued}
+          onSeeAll={listOut}
         />
         {/* Below three columns the decisions lead, with the two agents stacked beside them. Agent 6 leads with them at every width. */}
         <div
@@ -575,8 +773,8 @@ function Home({
             emblems ? '' : '@min-[1000px]:order-none'
           }`}
         >
-          <NeedsYouPanel cases={cases} onOpenRecord={onOpenRecord} />
-          <WaitingPanel cases={cases} onOpenRecord={onOpenRecord} />
+          <NeedsYouPanel cases={cases} onOpenRecord={openQueued} />
+          <WaitingPanel cases={cases} onOpenRecord={openQueued} />
         </div>
         <AgentCard
           agent="response"
@@ -584,14 +782,20 @@ function Home({
           counts={counts}
           character={character}
           onOpenAgent={onOpenAgent}
-          onOpenRecord={onOpenRecord}
-          onSeeAll={onSeeAll}
+          onOpenRecord={openQueued}
+          onSeeAll={listOut}
         />
-        <ActivityPanel
-          cases={cases}
-          onOpenRecord={onOpenRecord}
-          className="@min-[720px]:col-span-2 @min-[1000px]:col-span-3 @min-[1600px]:col-span-1"
-        />
+        {attention ? (
+          <AttentionPanel
+            cases={cases}
+            records={records}
+            onOpenRecord={openQueued}
+            onOpenList={listOut ?? onOpenAgent}
+            className={ACTIVITY_SPAN}
+          />
+        ) : (
+          <ActivityPanel cases={cases} onOpenRecord={openQueued} className={ACTIVITY_SPAN} />
+        )}
       </div>
     </div>
   );
@@ -632,6 +836,7 @@ export default function AgentDashboard({
   onOpenRecord,
   second,
   onSeeAll,
+  onOpenInList,
   listLayoutSwitch,
 }: {
   /** Authorizations on the tracker. The agents' requests for these are what the dashboard counts. */
@@ -641,7 +846,9 @@ export default function AgentDashboard({
   onOpenRecord: OpenRecord;
   /** Another home view offered beside the dashboard, for an edition that has one. */
   second?: { label: string; Icon: LucideIcon; onSelect: () => void };
-  onSeeAll?: (agent: AgentId) => void;
+  onSeeAll?: (agent: AgentId, stages?: AgentStage[] | null) => void;
+  /** Opens a request from the decision queues as an open row of the Agent list, instead of its own page. */
+  onOpenInList?: OpenRecord;
   /** Set where the agent's page is shown as the second view's layout, which puts that tab on and its switch beside it. */
   listLayoutSwitch?: ReactNode;
 }) {
@@ -718,7 +925,7 @@ export default function AgentDashboard({
             onOpenRecord={onOpenRecord}
           />
         ) : (
-          <Home cases={cases} onOpenAgent={openAgent} onOpenRecord={onOpenRecord} onSeeAll={onSeeAll} />
+          <Home cases={cases} records={records} onOpenAgent={openAgent} onOpenRecord={onOpenRecord} onSeeAll={onSeeAll} onOpenInList={onOpenInList} />
         )}
       </QueryContainer>
     </div>

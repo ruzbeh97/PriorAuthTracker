@@ -273,7 +273,7 @@ export function CriteriaPeek({
   );
 }
 
-function SectionLabel({ children }: { children: string }) {
+export function SectionLabel({ children }: { children: string }) {
   return <p className="text-xs font-medium text-text-secondary">{children}</p>;
 }
 
@@ -304,7 +304,7 @@ export function SourceCard({ message }: { message: CommMessage }) {
   );
 }
 
-function PortalSource({ agentCase }: { agentCase: AgentCase }) {
+export function PortalSource({ agentCase }: { agentCase: AgentCase }) {
   return (
     <div className="flex items-start gap-2.5 rounded-lg border border-outline bg-white px-3 py-2">
       <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#e7eafd] text-primary">
@@ -550,17 +550,12 @@ function WatchStop({ onWatch }: { onWatch?: () => void }) {
   );
 }
 
-function QuestionFix({ agentCase, issue, onWatch }: { agentCase: AgentCase; issue: QuestionIssue; onWatch?: () => void }) {
-  const { actions } = useAgent();
-  const [score, setScore] = useState('');
-  const [documented, setDocumented] = useState(false);
+/** What the payer asked and what the agent could and could not answer from the chart. */
+export function QuestionFacts({ agentCase, issue }: { agentCase: AgentCase; issue: QuestionIssue }) {
   const portal = portalById(agentCase.portalId).name;
-  const { patientName, payerName, provider } = agentCase.snapshot;
-  const value = Number(score);
-  const valid = score.trim() !== '' && Number.isFinite(value) && value >= 0 && value <= 100;
-
+  const { payerName } = agentCase.snapshot;
   return (
-    <div className="flex flex-col gap-3">
+    <>
       <div className="flex flex-col gap-1 rounded-lg bg-[#fde8e7] px-3 py-2.5">
         <p className="text-xs font-medium text-[#b3261e]">{payerName} asks, in {portal}</p>
         <p className="text-[13px] leading-5 text-[#5c1512]">“{issue.question}”</p>
@@ -596,6 +591,21 @@ function QuestionFix({ agentCase, issue, onWatch }: { agentCase: AgentCase; issu
         The request is saved as a draft in {portal}. <span className="text-text-primary">Nothing was submitted.</span>
       </p>
 
+    </>
+  );
+}
+
+function QuestionFix({ agentCase, issue, onWatch }: { agentCase: AgentCase; issue: QuestionIssue; onWatch?: () => void }) {
+  const { actions } = useAgent();
+  const [score, setScore] = useState('');
+  const [documented, setDocumented] = useState(false);
+  const { patientName, provider } = agentCase.snapshot;
+  const value = Number(score);
+  const valid = score.trim() !== '' && Number.isFinite(value) && value >= 0 && value <= 100;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <QuestionFacts agentCase={agentCase} issue={issue} />
       <WatchStop onWatch={onWatch} />
 
       <div className="flex flex-col gap-2 rounded-lg border border-outline bg-white p-3">
@@ -651,15 +661,13 @@ function listOf(items: string[]): string {
   return `${items.slice(0, -1).join(', ')}, and ${items.at(-1)}`;
 }
 
-function MemberFix({ agentCase, issue, onWatch }: { agentCase: AgentCase; issue: MemberIssue; onWatch?: () => void }) {
-  const { actions } = useAgent();
-  const [memberId, setMemberId] = useState(issue.foundId);
+/** What the portal said about the member ID and what the agent found when it searched. */
+export function MemberFacts({ agentCase, issue }: { agentCase: AgentCase; issue: MemberIssue }) {
   const portal = portalById(agentCase.portalId).name;
   const { patientName } = agentCase.snapshot;
   const entered = agentCase.memberId === issue.triedId;
-
   return (
-    <div className="flex flex-col gap-3">
+    <>
       <div className="flex flex-col gap-1 rounded-lg bg-[#fde8e7] px-3 py-2.5">
         <p className="text-xs font-medium text-[#b3261e]">What {portal} said</p>
         <p className="text-[13px] leading-5 text-[#5c1512]">“{issue.portalMessage}”</p>
@@ -692,6 +700,19 @@ function MemberFix({ agentCase, issue, onWatch }: { agentCase: AgentCase; issue:
         request filed under the wrong member gets denied. <span className="text-text-primary">Nothing was submitted.</span>
       </p>
 
+    </>
+  );
+}
+
+function MemberFix({ agentCase, issue, onWatch }: { agentCase: AgentCase; issue: MemberIssue; onWatch?: () => void }) {
+  const { actions } = useAgent();
+  const [memberId, setMemberId] = useState(issue.foundId);
+  const portal = portalById(agentCase.portalId).name;
+  const { patientName } = agentCase.snapshot;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <MemberFacts agentCase={agentCase} issue={issue} />
       <WatchStop onWatch={onWatch} />
 
       <div className="flex flex-col gap-2 rounded-lg border border-outline bg-white p-3">
