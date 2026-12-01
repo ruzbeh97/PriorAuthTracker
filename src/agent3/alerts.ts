@@ -9,12 +9,13 @@ import {
   startOfToday,
   turnaroundDays,
 } from '../agent4/schedule';
-import { INBOXES_STEP, PORTALS, connectionBroken, minutesAgo } from '../agent/scripts';
+import { INBOXES_STEP, PAYER_RULES_STEP, PORTALS, connectionBroken, minutesAgo } from '../agent/scripts';
 import type { AgentCase, AgentSetup, AgentStage, CommMessage } from '../agent/types';
-import type { AgentId } from './model';
+import { needsYou, waitingOnOthers, type AgentId } from './model';
 
-// Agent 6's Activity panel. Most of what it shows comes from the agents' own state: stopped submissions,
-// payer requests for more information, deadlines in payer letters, booked visits, and approval end dates.
+// Agent 6's Activity panel. Most of what it shows comes from the agents' own state: stops that repeat across
+// requests, deadlines in payer letters, booked visits, and approval end dates. A single request that already
+// sits in a dashboard queue stays out of Activity.
 // The prototype has no retried uploads or criteria changes, so a few of those are made up here, hung on the
 // seeded requests they would touch. The broken eviCore sign-in and fax inbox are `BROKEN_CONNECTIONS` in the
 // agent setup, which Agent settings shows and clears on reconnect. All of it is synthetic.
@@ -42,6 +43,8 @@ export interface Alert {
   recordId?: string;
   at: string;
   fix: Fix;
+  /** A second, quieter link, such as the requests behind a pattern. */
+  more?: Fix;
   sourceId?: string;
 }
 
@@ -68,36 +71,86 @@ function plural(count: number, one: string, many = `${one}s`): string {
 const NOT_SENT: AgentStage[] = ['assembling', 'needs_info', 'draft_ready', 'submitting', 'blocked'];
 const SUBMITTED_EVENT = /^(Appeal submitted|Extension request submitted|Submitted) to /;
 
-function handled(agentCase: AgentCase): boolean {
-  return agentCase.handled?.stage === agentCase.stage;
+/**
+ * Stops the demo's history adds to what is on the board, keyed like a stop pattern: Felix Navarro's LEFS
+ * question is the third UnitedHealthcare therapy request this month to stop on it.
+ */
+const STOPS_EARLIER_THIS_MONTH: Record<string, number> = { 'clinical_question:uhc:LEFS score': 2 };
+
+/** The payers on the given requests, each once. */
+function payersOf(cases: AgentCase[]): string[] {
+  return [...new Set(cases.map((agentCase) => agentCase.snapshot.payerName))];
 }
 
-function stopped(agentCase: AgentCase): Alert {
-  const { issue, snapshot } = agentCase;
-  const base = {
-    id: `stopped:${agentCase.recordId}`,
-    kind: 'surprise' as const,
-    agent: 'drafting' as const,
-    scope: snapshot.patientName,
-    recordId: agentCase.recordId,
-    at: agentCase.updatedAt,
-  };
-  const record = { kind: 'record' as const, recordId: agentCase.recordId };
-  if (issue?.kind === 'member_not_found') {
-    return {
-      ...base,
-      headline: `Stopped before sending: ${portalName(agentCase.portalId)} couldn't find the member ID on file`,
-      fix: { label: 'Confirm the member ID', action: record },
-    };
+/** Agent 6's payer rules list UnitedHealthcare under both of its names, so a rule under either counts. */
+function ruleNames(payer: string): string[] {
+  return payer === 'UnitedHealthcare' || payer === 'UHC' ? ['UnitedHealthcare', 'UHC'] : [payer];
+}
+
+/** True once every payer has a rule matching the pattern. */
+function hasRule(setup: AgentSetup, payers: string[], pattern: RegExp): boolean {
+  return payers.every((payer) =>
+    ruleNames(payer).some((name) => (setup.payerRules[name] ?? []).some((rule) => pattern.test(rule))),
+  );
+}
+
+/** "BCBS and Aetna", "Aetna, BCBS, and Humana". */
+function andList(names: string[]): string {
+  if (names.length <= 2) return names.join(' and ');
+  return `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
+}
+
+/**
+ * Submissions a portal stopped for the same reason, as one item with a rule that keeps it from happening again.
+ * Each stopped request is already in "Needs your decision", so a single stop is left to that queue.
+ */
+function stopPatterns(cases: AgentCase[], setup: AgentSetup): Alert[] {
+  const groups = new Map<string, AgentCase[]>();
+  for (const agentCase of cases) {
+    const { issue } = agentCase;
+    if (agentCase.stage !== 'blocked' || !issue) continue;
+    const key = `${issue.kind}:${agentCase.portalId}${issue.kind === 'clinical_question' ? `:${issue.measure}` : ''}`;
+    groups.set(key, [...(groups.get(key) ?? []), agentCase]);
   }
-  if (issue?.kind === 'clinical_question') {
-    return {
-      ...base,
-      headline: `Stopped before sending: ${snapshot.payerName} asks for a ${issue.measure} the chart doesn't have`,
-      fix: { label: `Add the ${issue.measure}`, action: record },
-    };
+  const alerts: Alert[] = [];
+  for (const [key, stopped] of groups) {
+    const earlier = STOPS_EARLIER_THIS_MONTH[key] ?? 0;
+    const total = stopped.length + earlier;
+    if (total < 2) continue;
+    const { issue, portalId } = stopped[0];
+    const payers = payersOf(stopped);
+    const portal = capital(portalName(portalId));
+    const when = earlier > 0 ? 'this month' : 'this week';
+    const memberId = issue?.kind === 'member_not_found';
+    // A rule naming the fix is taken to cover it: "member ID" for a renewed plan, "LEFS" for a LEFS score.
+    const covered =
+      issue?.kind === 'clinical_question'
+        ? new RegExp(issue.measure.split(' ')[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+        : /member ID|insurance card/i;
+    if (hasRule(setup, payers, covered)) continue;
+    const kind = stopped.every((agentCase) => /therapy/i.test(agentCase.snapshot.service)) ? 'therapy requests' : 'requests';
+    const shortName = portalId === 'uhc' ? 'UHC' : portal.replace(/^The /, '');
+    const latest = stopped.reduce((last, agentCase) => (Date.parse(agentCase.updatedAt) > Date.parse(last) ? agentCase.updatedAt : last), stopped[0].updatedAt);
+    alerts.push({
+      id: `pattern:${key}`,
+      kind: 'surprise',
+      agent: 'drafting',
+      headline:
+        issue?.kind === 'clinical_question'
+          ? `${stopped[0].snapshot.payerName} asked for a ${issue.measure} on ${total} ${kind} ${when}. The chart didn't have one`
+          : memberId
+            ? `${portal} stopped ${total} submissions ${when}: the member ID on file had changed with a new plan`
+            : `${portal} stopped ${total} submissions ${when} for the same reason`,
+      scope: `${andList(payers)} requests`,
+      at: latest,
+      fix: { label: `Add ${/^[AEIO]/.test(shortName) ? 'an' : 'a'} ${shortName} rule`, action: { kind: 'setup', step: PAYER_RULES_STEP } },
+      more:
+        stopped.length === 1
+          ? { label: 'See the open request', action: { kind: 'record', recordId: stopped[0].recordId } }
+          : { label: `See the ${stopped.length} requests`, action: { kind: 'list', agent: 'drafting', stages: ['blocked'] } },
+    });
   }
-  return { ...base, headline: 'Stopped before sending', fix: { label: 'See why', action: record } };
+  return alerts;
 }
 
 /** "Clinical notes supporting CPT 75956" reads as "clinical notes supporting CPT 75956" mid-sentence. */
@@ -105,7 +158,7 @@ function lowerFirst(text: string): string {
   return /^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
 }
 
-/** Surprises and things that change the day, the ones that change the day first, newest first within each. */
+/** Connection problems and the unexpected, connections first, newest first within each. */
 export function activityAlerts(cases: AgentCase[], setup: AgentSetup, messages: CommMessage[]): Alert[] {
   const alerts: Alert[] = [];
   const unsent = cases.filter((agentCase) => NOT_SENT.includes(agentCase.stage));
@@ -166,30 +219,7 @@ export function activityAlerts(cases: AgentCase[], setup: AgentSetup, messages: 
     });
   }
 
-  // Submissions the agent stopped rather than guess.
-  for (const agentCase of cases) {
-    if (agentCase.stage === 'blocked' && !handled(agentCase)) alerts.push(stopped(agentCase));
-  }
-
-  // A payer that paused a review to ask for more. A gap the agent found on its own is routine and stays off.
-  for (const agentCase of cases) {
-    if (agentCase.stage !== 'needs_info' || !agentCase.sourceId || handled(agentCase)) continue;
-    const payer = agentCase.snapshot.payerName;
-    const read = agentCase.events.findLast((event) => event.sourceId === agentCase.sourceId);
-    alerts.push({
-      id: `asked:${agentCase.recordId}`,
-      kind: 'surprise',
-      agent: 'response',
-      headline: agentCase.missing
-        ? `${payer} paused the review and asked for ${lowerFirst(agentCase.missing)}`
-        : `${payer} paused the review and asked for more information`,
-      scope: agentCase.snapshot.patientName,
-      recordId: agentCase.recordId,
-      at: read?.at ?? agentCase.updatedAt,
-      fix: { label: `Answer ${payer}`, action: { kind: 'record', recordId: agentCase.recordId } },
-      sourceId: agentCase.sourceId,
-    });
-  }
+  alerts.push(...stopPatterns(cases, setup));
 
   // The BCBS bulletin in the seeded fax inbox is a real message. Once the clinic adds the rule, it is handled.
   const bulletin = messages.find((message) => message.id === 'msg-fax-bulletin');
@@ -201,7 +231,7 @@ export function activityAlerts(cases: AgentCase[], setup: AgentSetup, messages: 
       headline: 'BCBS changed its rules: knee brace requests now need the fitting note and signed order',
       scope: 'BCBS requests',
       at: bulletin.receivedAt,
-      fix: { label: 'Add it to BCBS rules', action: { kind: 'setup', step: 2 } },
+      fix: { label: 'Add it to BCBS rules', action: { kind: 'setup', step: PAYER_RULES_STEP } },
       sourceId: bulletin.id,
     });
   }
@@ -250,7 +280,11 @@ export function activityAlerts(cases: AgentCase[], setup: AgentSetup, messages: 
     });
   }
 
-  return alerts.sort((a, b) => (a.kind === b.kind ? Date.parse(b.at) - Date.parse(a.at) : a.kind === 'day' ? -1 : 1));
+  // One request whose only fix is acting on it is already a row in "Needs your decision" or "Waiting on others".
+  const queued = new Set([...needsYou(cases), ...waitingOnOthers(cases)].map((agentCase) => agentCase.recordId));
+  return alerts
+    .filter((alert) => !(alert.fix.action.kind === 'record' && queued.has(alert.fix.action.recordId)))
+    .sort((a, b) => (a.kind === b.kind ? Date.parse(b.at) - Date.parse(a.at) : a.kind === 'day' ? -1 : 1));
 }
 
 /** Something with a date on it that goes wrong if nobody moves. */

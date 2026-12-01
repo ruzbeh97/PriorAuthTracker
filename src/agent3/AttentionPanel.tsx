@@ -86,6 +86,11 @@ function AlertRow({ alert, run, onOpenRecord }: { alert: Alert; run: (action: Al
           <button type="button" onClick={() => run(alert.fix.action)} className={FIX}>
             {alert.fix.label}
           </button>
+          {alert.more && (
+            <button type="button" onClick={() => run(alert.more!.action)} className={SOURCE}>
+              {alert.more.label}
+            </button>
+          )}
           {alert.sourceId && (
             <button type="button" onClick={() => actions.openSource(alert.sourceId!)} className={SOURCE}>
               View source
@@ -238,13 +243,13 @@ export default function AttentionPanel({
       ) : mode === 'activity' ? (
         alerts.length === 0 ? (
           <p className="px-4 py-6 text-center text-[13px] leading-5 text-text-secondary">
-            Nothing unusual. The agents are working as expected.
+            Nothing unusual. The agents are working as expected. Requests that need you are in Needs your decision.
           </p>
         ) : (
           <div className="px-4 pb-1 pt-1 @min-[720px]:columns-2 @min-[720px]:gap-8 @min-[1600px]:columns-1">
             {day.length > 0 && (
               <>
-                <GroupHeading icon={<Unplug className="h-3.5 w-3.5 text-[#b3261e]" strokeWidth={2} />} label="Changes your day" count={day.length} />
+                <GroupHeading icon={<Unplug className="h-3.5 w-3.5 text-[#b3261e]" strokeWidth={2} />} label="Agent connections" count={day.length} />
                 <ol>
                   {day.map((alert) => (
                     <AlertRow key={alert.id} alert={alert} run={run} onOpenRecord={onOpenRecord} />
@@ -254,7 +259,7 @@ export default function AttentionPanel({
             )}
             {surprisesShown.length > 0 && (
               <>
-                <GroupHeading icon={<Zap className="h-3.5 w-3.5 text-[#8a5a00]" strokeWidth={2} />} label="Surprises" count={surprises.length} />
+                <GroupHeading icon={<Zap className="h-3.5 w-3.5 text-[#8a5a00]" strokeWidth={2} />} label="Unexpected" count={surprises.length} />
                 <ol>
                   {surprisesShown.map((alert) => (
                     <AlertRow key={alert.id} alert={alert} run={run} onOpenRecord={onOpenRecord} />

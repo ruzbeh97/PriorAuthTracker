@@ -70,6 +70,9 @@ export const LEVEL_STEP = 3;
 /** Agent settings step for the two Level 2 agents, right after the level. */
 export const AGENTS_STEP = LEVEL_STEP + 1;
 
+/** Agent settings step for the clinic's payer rules, after Inboxes and Payer portals. */
+export const PAYER_RULES_STEP = 2;
+
 /** Opens Agent 6's settings page on its Inboxes tab. The first-run dialog has no step with this number. */
 export const INBOXES_STEP = AGENTS_STEP + 1;
 

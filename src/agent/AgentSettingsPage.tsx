@@ -4,7 +4,7 @@ import { Emblem } from '../agent5/parts';
 import { AGENT_COLOR, MARK_COLORS } from '../agent5/model';
 import { useAgent } from './agentStore';
 import { InboxesStep, LevelStep, PayerRulesStep, PortalsStep } from './AgentSetupModal';
-import { AGENTS_STEP, INBOXES_STEP, LEVEL_STEP, PACKET_DOCUMENTS, SETTINGS_PAYERS, WATCH_CHANNELS, settingsPayers } from './scripts';
+import { AGENTS_STEP, INBOXES_STEP, LEVEL_STEP, PACKET_DOCUMENTS, PAYER_RULES_STEP, SETTINGS_PAYERS, WATCH_CHANNELS, settingsPayers } from './scripts';
 import { Spinner } from './ui';
 import type {
   AgentNote,
@@ -60,7 +60,7 @@ const ICON_BUTTON = 'flex h-7 w-7 items-center justify-center rounded-md text-te
 function tabFor(step: number, agent: keyof AgentTeam | undefined): Tab {
   if (step === INBOXES_STEP) return 'inboxes';
   if (step === 1) return 'portals';
-  if (step === 2) return 'rules';
+  if (step === PAYER_RULES_STEP) return 'rules';
   if (step === LEVEL_STEP) return 'level';
   if (step === AGENTS_STEP && agent === 'response') return 'response';
   return 'drafting';
