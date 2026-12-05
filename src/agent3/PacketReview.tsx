@@ -7,6 +7,7 @@ import { criteriaWithRules, useAgent } from '../agent/agentStore';
 import type { AgentCase } from '../agent/types';
 import { AgentMark } from '../agent/ui';
 import { caseDocumentsFor } from '../agent2/caseDocuments';
+import { useDraftAuthor } from '../agent/voice';
 import { draftName } from './model';
 
 /**
@@ -27,7 +28,8 @@ export default function PacketReview({
     () => criteriaWithRules(agentCase, state.setup.payerRules),
     [agentCase, state.setup.payerRules],
   );
-  const { packet } = useMemo(() => caseDocumentsFor(record, agentCase, criteria), [record, agentCase, criteria]);
+  const author = useDraftAuthor();
+  const { packet } = useMemo(() => caseDocumentsFor(record, agentCase, criteria, author), [record, agentCase, criteria, author]);
   const letter = packet.find((doc) => doc.drafted && /letter|appeal/i.test(doc.title)) ?? packet.find((doc) => doc.drafted);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = packet.find((doc) => doc.id === selectedId) ?? letter ?? packet[0];

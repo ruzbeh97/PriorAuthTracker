@@ -72,7 +72,14 @@ function agentMeta(record: AuthRecord, date: string): Array<[string, string]> {
   ];
 }
 
-function requestForm(record: AuthRecord, agentCase: AgentCase, profile: ClinicalProfile, label: string, criteria: Criterion[]): PacketDocument {
+function requestForm(
+  record: AuthRecord,
+  agentCase: AgentCase,
+  profile: ClinicalProfile,
+  label: string,
+  criteria: Criterion[],
+  author: string,
+): PacketDocument {
   const today = daysFromToday(0);
   const portal = portalById(agentCase.portalId).name;
   const enclosures = agentCase.packet.filter((item) => item !== label);
@@ -85,7 +92,7 @@ function requestForm(record: AuthRecord, agentCase: AgentCase, profile: Clinical
     group: 'Attachments',
     title: label,
     date: today,
-    source: `Drafted by ${AGENT_NAMES.drafting} for ${portal}`,
+    source: `Drafted by ${author} for ${portal}`,
     pages: 2,
     meets: [],
     preview: {
@@ -116,13 +123,13 @@ function requestForm(record: AuthRecord, agentCase: AgentCase, profile: Clinical
         { heading: 'Enclosures', lines: enclosures.length ? enclosures : ['None'] },
       ],
       signature: submitted
-        ? `Submitted to ${portal} by ${AGENT_NAMES.drafting}. Reference ${agentCase.reference}.`
-        : `Drafted by ${AGENT_NAMES.drafting} on ${today}. Nothing is sent until you approve.`,
+        ? `Submitted to ${portal} by ${author}. Reference ${agentCase.reference}.`
+        : `Drafted by ${author} on ${today}. Nothing is sent until you approve.`,
     },
   };
 }
 
-function appealLetter(record: AuthRecord, agentCase: AgentCase, label: string): PacketDocument {
+function appealLetter(record: AuthRecord, agentCase: AgentCase, label: string, author: string): PacketDocument {
   const today = daysFromToday(0);
   const enclosures = agentCase.packet.filter((item) => item !== label && !/form$/i.test(item));
   return {
@@ -130,7 +137,7 @@ function appealLetter(record: AuthRecord, agentCase: AgentCase, label: string): 
     group: 'Attachments',
     title: label,
     date: today,
-    source: `Drafted by ${AGENT_NAMES.drafting} for ${agentCase.snapshot.provider}`,
+    source: `Drafted by ${author} for ${agentCase.snapshot.provider}`,
     pages: 1,
     meets: [],
     preview: {
@@ -152,7 +159,7 @@ function appealLetter(record: AuthRecord, agentCase: AgentCase, label: string): 
         },
         { heading: 'Enclosed', lines: enclosures.length ? enclosures : ['Supporting records'] },
       ],
-      signature: `Prepared by ${AGENT_NAMES.drafting} for signature by ${agentCase.snapshot.provider}`,
+      signature: `Prepared by ${author} for signature by ${agentCase.snapshot.provider}`,
     },
   };
 }
@@ -277,7 +284,13 @@ function sortValueOf(date: string): number {
   return year && month && day ? new Date(year, month - 1, day).getTime() : 0;
 }
 
-export function caseDocumentsFor(record: AuthRecord, agentCase: AgentCase | undefined, criteria: Criterion[]): CaseDocuments {
+/** `author` is the name the agent's own drafts are signed with. It differs where one agent does all the work. */
+export function caseDocumentsFor(
+  record: AuthRecord,
+  agentCase: AgentCase | undefined,
+  criteria: Criterion[],
+  author: string = AGENT_NAMES.drafting,
+): CaseDocuments {
   const profile = clinicalProfile(record);
   const chart = [
     ...(agentCase?.uploads ?? []).map(uploadedDocument),
@@ -298,10 +311,10 @@ export function caseDocumentsFor(record: AuthRecord, agentCase: AgentCase | unde
     const added = label === agentCase.packetAdded;
     const supports = supportsFor(label, criteria);
     if (/request form$|precertification form$/i.test(label)) {
-      return { ...requestForm(record, agentCase, profile, label, criteria), drafted: true, added, supports };
+      return { ...requestForm(record, agentCase, profile, label, criteria, author), drafted: true, added, supports };
     }
     if (/appeal letter/i.test(label)) {
-      return { ...appealLetter(record, agentCase, label), drafted: true, added, supports };
+      return { ...appealLetter(record, agentCase, label, author), drafted: true, added, supports };
     }
     const match = chartMatch(label, chart, used);
     if (match) used.add(match.id);

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useVoice } from './voice';
 import { ArrowLeft, ArrowUpRight, Check, Inbox, Paperclip, Pause, Play, Send, X } from 'lucide-react';
 import { unreadCount, useAgent } from './agentStore';
 import { CHANNELS, CLINIC, firstName, formatClock, formatWhen } from './scripts';
@@ -445,6 +446,7 @@ function ThreadList({ threads }: { threads: Thread[] }) {
 }
 
 function ThreadView({ thread }: { thread: Thread }) {
+  const say = useVoice();
   const { state, actions } = useAgent();
   const draft = state.smsDrafts[thread.id];
   const [text, setText] = useState(draft?.text ?? '');
@@ -506,7 +508,7 @@ function ThreadView({ thread }: { thread: Thread }) {
                 {message.body[0]}
               </p>
               <span className="px-1 text-[11px] leading-4 text-text-secondary">
-                {outbound && message.author ? `${message.author} · ` : ''}
+                {outbound && message.author ? `${say(message.author)} · ` : ''}
                 {formatWhen(message.receivedAt)}
                 {formatWhen(message.receivedAt) !== formatClock(message.receivedAt)
                   ? ` ${formatClock(message.receivedAt)}`
@@ -554,7 +556,7 @@ function ThreadView({ thread }: { thread: Thread }) {
         {draft && (
           <p className="flex items-center gap-1.5 text-xs text-text-secondary">
             <AgentMark size={14} />
-            Drafted by the Payer Response Agent. Edit it or send as is.
+            {say('Drafted by the Payer Response Agent.')} Edit it or send as is.
           </p>
         )}
         <div className="flex items-end gap-2">

@@ -6,6 +6,7 @@ import { useAgent } from './agentStore';
 import { InboxesStep, LevelStep, PayerRulesStep, PortalsStep } from './AgentSetupModal';
 import { AGENTS_STEP, INBOXES_STEP, LEVEL_STEP, PACKET_DOCUMENTS, PAYER_RULES_STEP, SETTINGS_PAYERS, WATCH_CHANNELS, settingsPayers } from './scripts';
 import { Spinner } from './ui';
+import { isAgent7, usePrototypeVersion } from '../prototypeVersion';
 import type {
   AgentNote,
   AgentTeam,
@@ -30,6 +31,20 @@ const AGENT_ROWS: Array<{ id: keyof AgentTeam; name: string; description: string
     id: 'response',
     name: 'Payer response agent',
     description: "Waits for the payer's decision after a request is submitted, reads it, and updates the tracker.",
+  },
+];
+
+/** The same two sets of settings where there is one agent: named for the half of its work each one covers. */
+const ONE_AGENT_ROWS: typeof AGENT_ROWS = [
+  {
+    id: 'drafting',
+    name: 'Building requests',
+    description: 'How the agent matches payer criteria to the chart and builds the request and packet for you to approve.',
+  },
+  {
+    id: 'response',
+    name: 'Payer answers',
+    description: "How the agent waits for the payer's decision after a request is submitted, reads it, and updates the tracker.",
   },
 ];
 
@@ -814,11 +829,14 @@ function withSummaries(agents: AgentTeam): AgentTeam {
 /** One agent in the left bar: its emblem on a tile of its colour, its name, and what it does. */
 function AgentRow({
   row,
+  single,
   selected,
   changed,
   onSelect,
 }: {
   row: (typeof AGENT_ROWS)[number];
+  /** There is one agent, so the row is a part of its work and carries the agent's own emblem. */
+  single: boolean;
   selected: boolean;
   /** Its settings differ from the saved ones. */
   changed: boolean;
@@ -832,9 +850,11 @@ function AgentRow({
       onClick={onSelect}
       className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors ${selected ? 'bg-[#e8eafd]' : 'hover:bg-surface-variant'}`}
     >
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${color}1f` }}>
-        <Emblem color={color} size={18} />
-      </span>
+      {!single && (
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" style={{ backgroundColor: `${color}1f` }}>
+          <Emblem color={color} size={18} />
+        </span>
+      )}
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 text-[13px] font-medium leading-5 text-text-primary">
           <span className="truncate">{row.name}</span>
@@ -849,6 +869,9 @@ function AgentRow({
 /** Agent 6's Agent settings: a page in the tracker with each agent's settings, and the connections they work through. */
 export default function AgentSettingsPage() {
   const { state, actions } = useAgent();
+  const { version } = usePrototypeVersion();
+  const single = isAgent7(version);
+  const rows = single ? ONE_AGENT_ROWS : AGENT_ROWS;
   const [tab, setTab] = useState<Tab>(() => tabFor(state.setupModal.step, state.setupModal.agent));
   const [draft, setDraft] = useState<AgentTeam>(state.setup.agents);
   const [leaving, setLeaving] = useState(false);
@@ -874,7 +897,7 @@ export default function AgentSettingsPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [leaving, dirty, actions]);
 
-  const selectedAgent = AGENT_ROWS.find((row) => row.id === tab);
+  const selectedAgent = rows.find((row) => row.id === tab);
   const changed = (agent: keyof AgentTeam) => JSON.stringify(draft[agent]) !== JSON.stringify(state.setup.agents[agent]);
 
   return (
@@ -911,10 +934,10 @@ export default function AgentSettingsPage() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="Agents" className="flex w-[224px] shrink-0 xl:w-[264px] flex-col gap-1 overflow-y-auto border-r border-outline bg-white px-2.5 py-3">
-          <h2 className="px-1.5 pb-1.5 text-[13px] font-medium leading-5 text-text-primary">Agents</h2>
-          {AGENT_ROWS.map((row) => (
-            <AgentRow key={row.id} row={row} selected={tab === row.id} changed={changed(row.id)} onSelect={() => setTab(row.id)} />
+        <nav aria-label={single ? 'How the agent works' : 'Agents'} className="flex w-[224px] shrink-0 xl:w-[264px] flex-col gap-1 overflow-y-auto border-r border-outline bg-white px-2.5 py-3">
+          <h2 className="px-1.5 pb-1.5 text-[13px] font-medium leading-5 text-text-primary">{single ? 'How the agent works' : 'Agents'}</h2>
+          {rows.map((row) => (
+            <AgentRow key={row.id} row={row} single={single} selected={tab === row.id} changed={changed(row.id)} onSelect={() => setTab(row.id)} />
           ))}
         </nav>
 
@@ -939,12 +962,14 @@ export default function AgentSettingsPage() {
 
             {selectedAgent && (
               <div className="flex items-center gap-3 px-1 pt-1">
-                <span
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
-                  style={{ backgroundColor: `${AGENT_COLOR[selectedAgent.id]}1f` }}
-                >
-                  <Emblem color={AGENT_COLOR[selectedAgent.id]} size={24} />
-                </span>
+                {!single && (
+                  <span
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                    style={{ backgroundColor: `${AGENT_COLOR[selectedAgent.id]}1f` }}
+                  >
+                    <Emblem color={AGENT_COLOR[selectedAgent.id]} size={24} />
+                  </span>
+                )}
                 <div className="min-w-0">
                   <h2 className="text-lg font-medium leading-6 text-text-primary">{selectedAgent.name}</h2>
                   <p className="text-[13px] leading-5 text-text-secondary">{selectedAgent.description}</p>
@@ -955,7 +980,7 @@ export default function AgentSettingsPage() {
               <p className="flex items-start gap-2 rounded-lg bg-[#eef1fe] px-3 py-2 text-[13px] leading-5 text-[#1d2a6b]">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" strokeWidth={1.75} />
                 <span>
-                  These settings take effect on Level 2. The agents are on Level {state.setup.level} now.{' '}
+                  These settings take effect on Level 2. {single ? 'The agent is' : 'The agents are'} on Level {state.setup.level} now.{' '}
                   <button type="button" onClick={() => setTab('level')} className="font-medium text-primary hover:underline">
                     Change the level
                   </button>
@@ -995,7 +1020,7 @@ export default function AgentSettingsPage() {
                 className="inline-flex items-center gap-1 self-start px-1 text-[13px] font-medium text-[#b3261e] hover:underline"
               >
                 <X className="h-3.5 w-3.5" strokeWidth={2} />
-                Turn the agents off
+                {single ? 'Turn the agent off' : 'Turn the agents off'}
               </button>
             )}
           </div>

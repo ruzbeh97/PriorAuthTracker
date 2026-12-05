@@ -30,3 +30,9 @@ export function useVoice(): (text: string) => string {
   const { version } = usePrototypeVersion();
   return voiceFor(version);
 }
+
+/** The name the agent signs its drafts with: one name in the Agent 7 versions, the default (per agent) everywhere else. */
+export function useDraftAuthor(): string | undefined {
+  const { version } = usePrototypeVersion();
+  return isAgent7(version) ? ONE_AGENT_NAME : undefined;
+}

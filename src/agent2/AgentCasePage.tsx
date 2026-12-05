@@ -17,6 +17,7 @@ import {
   SubmitProgress,
 } from '../agent/AgentCasePanel';
 import { phaseStart, runLength } from '../agent/portalRun';
+import { useDraftAuthor, useVoice } from '../agent/voice';
 import { hasExtensionsDue, hasPlainWording, hasSplitWorkspace, usePrototypeVersion } from '../prototypeVersion';
 import { caseSummary, formatClock, stageChip } from '../agent/scripts';
 import type { AgentCase, AgentRun, Criterion } from '../agent/types';
@@ -50,6 +51,7 @@ function DocIcon({ doc }: { doc: CaseDocument }) {
 }
 
 function DocRow({ doc, selected, onSelect }: { doc: CaseDocument; selected: boolean; onSelect: () => void }) {
+  const say = useVoice();
   return (
     <button
       type="button"
@@ -72,7 +74,7 @@ function DocRow({ doc, selected, onSelect }: { doc: CaseDocument; selected: bool
           <span className="tabular-nums">{doc.date}</span>
           {' · '}
           {doc.drafted
-            ? 'Drafted by the Drafting Agent'
+            ? say('Drafted by the Drafting Agent')
             : doc.supports.length > 0
               ? `Evidence for ${doc.supports.length} criteri${doc.supports.length === 1 ? 'on' : 'a'}`
               : `${doc.source} · ${doc.pages} pg`}
@@ -258,6 +260,7 @@ export function DecisionCard({
 }) {
   const { state, actions } = useAgent();
   const { version } = usePrototypeVersion();
+  const say = useVoice();
   const plain = hasPlainWording(version);
   const chip = stageChip(agentCase);
   const criteria = criteriaWithRules(agentCase, state.setup.payerRules);
@@ -312,7 +315,7 @@ export function DecisionCard({
     body = (
       <div className="flex flex-col gap-2">
         <p className="text-[13px] leading-5 text-text-primary">
-          The drafting agent can ask {agentCase.snapshot.payerName} for {request.visits} more visits through {request.endDate},
+          {say('The drafting agent')} can ask {agentCase.snapshot.payerName} for {request.visits} more visits through {request.endDate},
           built from the plan of care and the latest progress note. It drafts nothing until you ask, and nothing is sent
           until you approve the draft.
         </p>
@@ -419,7 +422,8 @@ export default function AgentCasePage({
     () => (agentCase ? criteriaWithRules(agentCase, state.setup.payerRules) : []),
     [agentCase, state.setup.payerRules],
   );
-  const { packet, others } = useMemo(() => caseDocumentsFor(record, agentCase, criteria), [record, agentCase, criteria]);
+  const author = useDraftAuthor();
+  const { packet, others } = useMemo(() => caseDocumentsFor(record, agentCase, criteria, author), [record, agentCase, criteria, author]);
   const ordered = useMemo(() => [...packet, ...others], [packet, others]);
 
   const [tab, setTab] = useState<Tab>('agent');
