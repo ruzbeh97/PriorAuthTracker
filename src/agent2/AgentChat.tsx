@@ -64,6 +64,7 @@ function FileChip({ name, image, onRemove, light }: { name: string; image?: Uplo
 
 function AgentTurn({ name, events, children }: { name: string; events: AgentEvent[]; children?: ReactNode }) {
   const { actions } = useAgent();
+  const say = useVoice();
   return (
     <div className="flex items-start gap-2">
       <span className="mt-0.5 shrink-0">
@@ -78,7 +79,7 @@ function AgentTurn({ name, events, children }: { name: string; events: AgentEven
           <div className="flex flex-col gap-1 self-start rounded-2xl rounded-tl-md bg-surface-variant px-3 py-2">
             {events.map((entry) => (
               <p key={entry.id} className="text-[13px] leading-5 text-text-primary">
-                {entry.text}
+                {say(entry.text)}
                 {entry.sourceId && (
                   <button
                     type="button"

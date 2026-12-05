@@ -1,6 +1,8 @@
 import { LoaderCircle, Mail, MessageSquare, Printer, Sparkles, Voicemail } from 'lucide-react';
 import { Emblem } from '../afd/ui';
-import { isRedesign, usePrototypeVersion } from '../prototypeVersion';
+import { MARK_COLORS } from '../agent5/model';
+import { Emblem as AgentEmblem } from '../agent5/parts';
+import { isAgent7, isRedesign, usePrototypeVersion } from '../prototypeVersion';
 import type { ChipTone } from './scripts';
 import type { Channel, Decision } from './types';
 
@@ -11,6 +13,8 @@ import type { Channel, Decision } from './types';
 export function AgentMark({ size = 20 }: { size?: number }) {
   const { version } = usePrototypeVersion();
   if (isRedesign(version)) return <Emblem size={size} />;
+  // The Agent 7 versions have one agent, shown by the same emblem wherever it appears.
+  if (isAgent7(version)) return <AgentEmblem color={MARK_COLORS} size={size} />;
   return (
     <span
       className="inline-flex shrink-0 items-center justify-center rounded-md bg-linear-to-br from-[#405bf2] to-primary"

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { plural } from '../agent5/model';
 import { SECONDARY } from './Decide';
@@ -64,6 +64,11 @@ export default function ListHome({ items, open, onOpen, onOpenRequest, onOpenTab
   const [pin, setPin] = useState<Pin | null>(null);
 
   const openItem = items.find((item) => item.id === open) ?? null;
+  // Coming back from a request's own page, the list opens where that request is.
+  const openAtFirst = useRef(open);
+  useEffect(() => {
+    if (openAtFirst.current) document.getElementById(`a7-row-${openAtFirst.current}`)?.scrollIntoView({ block: 'center' });
+  }, []);
   // A request opened from somewhere else, such as a toast, brings its desk with it.
   const [seenOpen, setSeenOpen] = useState(open);
   if (open !== seenOpen) {
@@ -116,7 +121,7 @@ export default function ListHome({ items, open, onOpen, onOpenRequest, onOpenTab
         const below = list.slice(list.indexOf(item) + 1).find((entry) => entry.section === 'needs');
         const next = isOpen && item.section !== 'needs' ? (below ?? nextNeeding(items, item.id)) : null;
         return (
-          <li key={item.id} className="@container">
+          <li key={item.id} id={`a7-row-${item.id}`} className="@container">
             <ItemRow item={item} open={isOpen} onClick={() => toggle(item)} />
             {isOpen && (
               <div className="flex flex-col gap-4 border-t border-outline bg-[#fafbff] px-4 py-4">
