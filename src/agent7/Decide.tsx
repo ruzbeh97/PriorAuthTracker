@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { SubmitProgress } from '../agent/AgentCasePanel';
 import { useAgent } from '../agent/agentStore';
-import { firstName, portalById } from '../agent/scripts';
+import { connectionBroken, firstName, portalById } from '../agent/scripts';
 import type { MemberIssue, QuestionIssue } from '../agent/types';
 import { Spinner } from '../agent/ui';
 import PacketReview from '../agent3/PacketReview';
@@ -42,6 +42,8 @@ function Draft({ item }: { item: Item }) {
   const { agentCase, record } = item;
   const portal = portalById(agentCase.portalId);
   const connected = state.setup.portals.includes(portal.id);
+  // A sign-in that stopped working is as good as no connection: nothing can be sent through it until it is fixed.
+  const failing = connected && connectionBroken(state.setup, portal.id);
   const what = roundName(agentCase);
   const approve = agentCase.round === 'appeal' ? 'Approve and send appeal' : 'Approve and submit';
 
@@ -90,6 +92,8 @@ function Draft({ item }: { item: Item }) {
             </button>
           </Buttons>
         </>
+      ) : failing ? (
+        <p className={NOTE}>The sign-in to {portal.name} is failing, so the agent cannot send this until it is reconnected.</p>
       ) : connected ? (
         <p className={NOTE}>
           Approving lets the agent sign in to {portal.name}, fill in the form, and attach the packet. Nothing is sent until you approve.
@@ -99,13 +103,13 @@ function Draft({ item }: { item: Item }) {
       )}
       <Buttons>
         {level !== 1 &&
-          (connected ? (
+          (connected && !failing ? (
             <button type="button" onClick={() => actions.approve(agentCase.recordId, { paced: false })} className={PRIMARY}>
               {approve}
             </button>
           ) : (
             <button type="button" onClick={() => actions.openSetup(1)} className={PRIMARY}>
-              Connect {portal.name}
+              {failing ? 'Reconnect' : 'Connect'} {portal.name}
             </button>
           ))}
         <button type="button" onClick={() => setReviewing(true)} className={SECONDARY}>
