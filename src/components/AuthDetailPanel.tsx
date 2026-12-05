@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo, lazy, memo, Suspense } from 'react';
+import { useState, useRef, useEffect, useMemo, lazy, memo, Suspense, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Pencil, CheckCircle, ArrowRight, ExternalLink, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, FileText, ArrowRightLeft, Edit3, User, Globe, History, Paperclip, Calendar, Upload, IdCard, PanelLeftOpen, PanelRightClose, Download, Search, Eye, Plus, Check, Trash2, MessageSquare, NotebookPen } from 'lucide-react';
 import type { AuthRecord, TimelineEntry } from '../types';
@@ -30,6 +30,8 @@ interface AuthDetailPanelProps {
   separated?: boolean;
   /** Render only the authorization details, filling the parent, without the panel chrome. */
   embedded?: boolean;
+  /** Stands in for the agent's card at the top of the panel, for a version that tells a request its own way. */
+  agentPanel?: ReactNode;
 }
 
 const PAYER_PORTAL_URLS: Record<string, string> = {
@@ -81,7 +83,7 @@ interface PendingReassignment {
   type: 'completed' | 'scheduled';
 }
 
-export default function AuthDetailPanel({ record, allRecords, onClose, onReassignVisit, onDetailChange, onAddNote, onDeleteNote, tableCollapsed, onExpandTable, separated = false, embedded = false }: AuthDetailPanelProps) {
+export default function AuthDetailPanel({ record, allRecords, onClose, onReassignVisit, onDetailChange, onAddNote, onDeleteNote, tableCollapsed, onExpandTable, separated = false, embedded = false, agentPanel }: AuthDetailPanelProps) {
   const isP00 = usePrototypeVersion().version === 'P00';
   const visitsRemaining = record.visitsAuthorized - record.visitsCompleted;
   const unscheduled = Math.max(0, visitsRemaining - record.visitsScheduled);
@@ -496,7 +498,7 @@ export default function AuthDetailPanel({ record, allRecords, onClose, onReassig
           </div>
         </div>
 
-        {!embedded && <AgentCasePanel record={record} />}
+        {!embedded && (agentPanel ?? <AgentCasePanel record={record} />)}
 
         {/* Divider */}
         <div className="my-3 border-t border-outline" />

@@ -12,6 +12,7 @@ import type { Filters } from './FilterPanel';
 import BulkActions from './BulkActions';
 import AuthDetailPanel from './AuthDetailPanel';
 import {
+  agent7Home,
   agentsLookAhead,
   hasAgentCasePage,
   hasAgentDashboard,
@@ -62,6 +63,10 @@ import { queueOf } from '../afd42/queue';
 import { busyDayRecords, isBusyRecord } from '../agent/busyDay';
 import { initialPackage, type PackageState, type PackageUpdate, type PortalSubmission } from '../cart/packageState';
 import { AgentStatusCell, AgentTrackerHeader } from '../agent/TrackerAgent';
+import { ONE_AGENT_NAME } from '../agent/voice';
+import Agent7Home from '../agent7/Agent7Home';
+import { itemFor, type Section } from '../agent7/model';
+import { TrackerBar, TrackerCell, TrackerPanel } from '../agent7/TrackerHome';
 import type { AgentCase, AgentStage, RecordUpdate } from '../agent/types';
 
 // Agent edits to note-driven authorizations are handed to the app shell once. The shell keeps
@@ -707,6 +712,15 @@ export default function PriorAuthTracker2({
   const [listTab, setListTab] = useState(false);
   // The tab can show an agent as the dashboard's page for it instead of as a card in the list.
   const [listLayout, setListLayout] = useState<AgentListLayout>('list');
+  // The Agent 7 versions have one agent and a home of their own. 7.4 has no home: the table is where its agent lives.
+  const a7 = agent7Home(version);
+  const a7Tracker = a7 === 'tracker';
+  const [a7Open, setA7Open] = useState<string | null>(null);
+  // There a request opens beside the table, or in place on the home. Its own page is one more step.
+  const [a7Page, setA7Page] = useState(false);
+  // 7.4's table starts on what needs the authorizer, until they choose otherwise.
+  const [a7Picked, setA7Picked] = useState<Section | null | undefined>(undefined);
+  const a7Filter = a7Picked === undefined ? (a7Tracker ? 'needs' : null) : a7Picked;
   const [displayOpen, setDisplayOpen] = useState(false);
   const [orderBy, setOrderBy] = useState<OrderField>('startDate');
   const [orderDir, setOrderDir] = useState<'asc' | 'desc'>('desc');
@@ -745,8 +759,10 @@ export default function PriorAuthTracker2({
   const agentActions = agent.actions;
   const agentLog = agent.state.recordLog;
   const agentCases = agent.state.cases;
+  const agentLevel = agent.level;
+  const agentSetup = agent.state.setup;
   // Agent 4 has no queue cards above its table to filter with, so a filter left on in another version is ignored there.
-  const agentFilter = agentOn && !today && !redesign ? agent.state.filter : null;
+  const agentFilter = agentOn && !today && !redesign && !a7 ? agent.state.filter : null;
   const agentFocus = agent.state.focus;
   const agentList = hasAgentList(version) && listTab && !agent.state.tutorial.active;
   const agentListRows = agentList && listLayout === 'list';
@@ -855,8 +871,8 @@ export default function PriorAuthTracker2({
         agentUpdatesToPublish.current.push(update);
       }
     }
-    setRecords((current) => applyAgentUpdates(current, pending));
-  }, [agentOn, agentLog, records]);
+    setRecords((current) => applyAgentUpdates(current, pending, a7 ? ONE_AGENT_NAME : undefined));
+  }, [agentOn, agentLog, records, a7]);
 
   // Note-driven authorizations also live in the app shell, which syncs them back to the chart.
   useEffect(() => {
@@ -910,6 +926,10 @@ export default function PriorAuthTracker2({
           setDashboardView({ kind: 'home' });
         }
         setAgentsView((before) => ({ ...before, openRow: recordId }));
+      } else if (a7 && !a7Tracker && dashboardView.kind !== 'table' && agentCases[recordId]) {
+        // On an Agent 7 home a request opens in place too.
+        if (selectedRecordId !== recordId) setSelectedRecordId(null);
+        setA7Open(recordId);
       } else {
         setSelectedRecordId(recordId);
       }
@@ -933,7 +953,9 @@ export default function PriorAuthTracker2({
         ? agentsView.openRow
         : afdOnScreen && afdInPlace
           ? afdView.open
-          : null);
+          : a7 && !a7Tracker && dashboardView.kind !== 'table'
+            ? a7Open
+            : null);
   useEffect(() => {
     agentActions.setOpenRecord(openRecordId);
     return () => agentActions.setOpenRecord(null);
@@ -965,6 +987,14 @@ export default function PriorAuthTracker2({
   const expired = baseFilteredRecords.filter(SCORECARD_MATCH.expired).length;
 
   const filteredRecords = useMemo(() => {
+    if (agentOn && a7) {
+      if (!a7Filter) return baseFilteredRecords;
+      return baseFilteredRecords.filter((r) => {
+        if (r.id === selectedRecordId) return true;
+        const agentCase = agentCases[r.id];
+        return !!agentCase && itemFor(r, agentCase, agentLevel, agentSetup).section === a7Filter;
+      });
+    }
     if (agentOn) {
       // With the agent on, the scorecards group by who has the next move.
       if (!agentFilter) return baseFilteredRecords;
@@ -978,7 +1008,7 @@ export default function PriorAuthTracker2({
     }
     if (!activeScorecard) return baseFilteredRecords;
     return baseFilteredRecords.filter(SCORECARD_MATCH[activeScorecard]);
-  }, [baseFilteredRecords, activeScorecard, agentOn, agentFilter, agentCases, selectedRecordId]);
+  }, [baseFilteredRecords, activeScorecard, agentOn, agentFilter, agentCases, selectedRecordId, a7, a7Filter, agentLevel, agentSetup]);
 
   const displayedRecords = useMemo(() => {
     const next = [...filteredRecords];
@@ -1369,7 +1399,8 @@ export default function PriorAuthTracker2({
     );
   }
 
-  if (hasAgentCasePage(version) && selectedRecord) {
+  if (hasAgentCasePage(version) && selectedRecord && (!a7 || a7Page)) {
+    const a7Beside = a7Tracker || dashboardView.kind === 'table';
     return (
       <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
         <AgentCasePage
@@ -1380,9 +1411,19 @@ export default function PriorAuthTracker2({
           onReassignVisit={handleReassignVisit}
           onAddNote={handleAddNote}
           onDeleteNote={handleDeleteNote}
-          onBack={() => { setSelectedRecordId(null); setTableCollapsed(false); }}
+          onBack={() => {
+            setA7Page(false);
+            // In an Agent 7 table the request stays open beside it, where it was before its page was opened.
+            if (a7 && a7Beside) return;
+            setSelectedRecordId(null);
+            setTableCollapsed(false);
+          }}
           backLabel={
-            afdOnScreen
+            a7
+              ? a7Beside
+                ? 'Back to authorizations'
+                : 'Back to the agent'
+              : afdOnScreen
               ? fixes && afdView.tab === 'table'
                 ? 'Back to All Authorizations'
                 : hasAgentToday(version)
@@ -1525,6 +1566,23 @@ export default function PriorAuthTracker2({
     );
   }
 
+  if (a7 && !a7Tracker && dashboardView.kind !== 'table') {
+    return (
+      <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
+        <Agent7Home
+          records={dashboardRecords}
+          open={a7Open}
+          onOpen={setA7Open}
+          onOpenRequest={(recordId) => {
+            setSelectedRecordId(recordId);
+            setA7Page(true);
+          }}
+          onOpenTable={() => setDashboardView({ kind: 'table' })}
+        />
+      </main>
+    );
+  }
+
   if (hasAgentDashboard(version) && dashboardView.kind !== 'table') {
     return (
       <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
@@ -1625,7 +1683,18 @@ export default function PriorAuthTracker2({
         </div>
       )}
       {/* The redesigned versions keep their decisions on the home page, as Agent 4 does, so the table has no queue cards. */}
-      {agent.enabled && <AgentTrackerHeader records={baseFilteredRecords} cards={!today && !redesign} />}
+      {agent.enabled &&
+        (a7 ? (
+          <TrackerBar
+            records={dashboardRecords}
+            filter={a7Filter}
+            onFilter={setA7Picked}
+            onOpenHome={a7Tracker ? undefined : () => setDashboardView({ kind: 'home' })}
+            onOpenRecord={setSelectedRecordId}
+          />
+        ) : (
+          <AgentTrackerHeader records={baseFilteredRecords} cards={!today && !redesign} />
+        ))}
 
       {/* Scorecards */}
       {!agentOn && (
@@ -2091,7 +2160,7 @@ export default function PriorAuthTracker2({
 
                       {agentOn && (
                       <td className="px-4 py-2 w-[250px]">
-                        {today || redesign ? <TodayStatusCell record={record} /> : <AgentStatusCell record={record} />}
+                        {a7 ? <TrackerCell record={record} /> : today || redesign ? <TodayStatusCell record={record} /> : <AgentStatusCell record={record} />}
                       </td>
                       )}
 
@@ -2245,6 +2314,7 @@ export default function PriorAuthTracker2({
           onDeleteNote={handleDeleteNote}
           tableCollapsed={tableCollapsed}
           onExpandTable={() => setTableCollapsed(false)}
+          agentPanel={a7 ? <TrackerPanel record={selectedRecord} onOpenRequest={() => setA7Page(true)} /> : undefined}
         />
       )}
 
