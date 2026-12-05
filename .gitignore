@@ -23,3 +23,6 @@ dist-ssr
 *.sln
 *.sw?
 .vercel
+
+# Large art exports (not used by the web app; keep publish under size limit)
+exports/agent-art/
