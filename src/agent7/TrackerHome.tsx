@@ -6,7 +6,7 @@ import { AgentChip } from '../agent/ui';
 import { AgentViewSwitch } from '../agent3/AgentDashboard';
 import type { AuthRecord } from '../types';
 import { PRIMARY, SECONDARY } from './Decide';
-import { chipOf, countItems, headlineOf, itemFor, needsPhrase, inSection, statusOf, useItems, type Section } from './model';
+import { chipOf, countItems, headlineOf, itemFor, needsPhrase, nextNeeding, inSection, statusOf, useItems, type Section } from './model';
 import { ActivityLog, Connections, ItemDetail, Mark } from './parts';
 import { AGENT_HOME } from './view';
 
@@ -150,7 +150,7 @@ export function TrackerCell({ record }: { record: AuthRecord }) {
   const stored = state.cases[record.id];
   if (!stored) {
     return (
-      <div className="flex w-[218px] items-center gap-2" title="Expired or archived">
+      <div className="flex w-[348px] items-center gap-2" title="Expired or archived">
         <AgentChip label="Closed" tone="neutral" />
         <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">Expired or archived</span>
       </div>
@@ -160,20 +160,33 @@ export function TrackerCell({ record }: { record: AuthRecord }) {
   const chip = chipOf(item);
   const line = headlineOf(item);
   return (
-    <div className="flex w-[218px] items-center gap-2" title={line}>
+    <div className="flex w-[348px] items-center gap-2" title={line}>
       <AgentChip label={chip.label} tone={chip.tone} />
       <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">{line}</span>
     </div>
   );
 }
 
-/** The agent's part of the panel that opens beside the table: the evidence, then the decision. */
-export function TrackerPanel({ record, onOpenRequest }: { record: AuthRecord; onOpenRequest: () => void }) {
+/** The agent's part of the panel that opens beside the table: the decision, then the evidence behind it. */
+export function TrackerPanel({
+  record,
+  records,
+  onOpen,
+  onOpenRequest,
+}: {
+  record: AuthRecord;
+  records: AuthRecord[];
+  /** Opens another request in the panel. */
+  onOpen: (recordId: string) => void;
+  onOpenRequest: () => void;
+}) {
   const { on, state, level } = useAgent();
+  const items = useItems(records);
   const stored = on ? state.cases[record.id] : undefined;
   if (!stored) return null;
   const item = itemFor(record, stored, level, state.setup);
   const chip = chipOf(item);
+  const next = item.section === 'needs' ? null : nextNeeding(items, item.id);
   return (
     <section aria-label="Authorization agent" className="mx-4 mt-3 flex flex-col gap-3 rounded-xl border border-primary/20 bg-[#f8f9ff] p-3">
       <div className="flex items-center gap-2">
@@ -184,6 +197,11 @@ export function TrackerPanel({ record, onOpenRequest }: { record: AuthRecord; on
         </span>
       </div>
       <ItemDetail item={item} onOpenRequest={onOpenRequest} stacked />
+      {next && (
+        <button type="button" onClick={() => onOpen(next.id)} className={`${PRIMARY} self-start`}>
+          Next: {next.agentCase.snapshot.patientName}
+        </button>
+      )}
     </section>
   );
 }

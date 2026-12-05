@@ -112,6 +112,11 @@ export function itemFor(record: AuthRecord, stored: AgentCase, level: AgentLevel
 const KIND_ORDER = Object.fromEntries(KINDS.map((kind, index) => [kind, index])) as Record<Kind, number>;
 const SECTION_ORDER: Record<Section, number> = { needs: 0, progress: 1, done: 2, watching: 3 };
 
+/** Where a request falls when a list is put most pressing first: lower comes sooner. */
+export function rankOf(item: Item): number {
+  return SECTION_ORDER[item.section] * 10 + (item.kind ? KIND_ORDER[item.kind] : 0);
+}
+
 /** What needs the authorizer first, most pressing kind first, then the newest within each place. */
 export function sortItems(items: Item[]): Item[] {
   return [...items].sort(

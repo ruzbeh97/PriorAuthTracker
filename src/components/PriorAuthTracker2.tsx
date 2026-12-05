@@ -65,7 +65,7 @@ import { initialPackage, type PackageState, type PackageUpdate, type PortalSubmi
 import { AgentStatusCell, AgentTrackerHeader } from '../agent/TrackerAgent';
 import { ONE_AGENT_NAME } from '../agent/voice';
 import Agent7Home from '../agent7/Agent7Home';
-import { itemFor, type Section } from '../agent7/model';
+import { itemFor, rankOf, type Section } from '../agent7/model';
 import { TrackerBar, TrackerCell, TrackerPanel } from '../agent7/TrackerHome';
 import type { AgentCase, AgentStage, RecordUpdate } from '../agent/types';
 
@@ -1010,9 +1010,28 @@ export default function PriorAuthTracker2({
     return baseFilteredRecords.filter(SCORECARD_MATCH[activeScorecard]);
   }, [baseFilteredRecords, activeScorecard, agentOn, agentFilter, agentCases, selectedRecordId, a7, a7Filter, agentLevel, agentSetup]);
 
+  // 7.4's table is the agent's home, so it lists what is most pressing first, as the other homes do.
+  // The open request keeps the place it was opened from, so deciding it doesn't move it out from under the reader.
+  const a7Ranks = useMemo(() => {
+    const ranks = new Map<string, number>();
+    if (!agentOn || !a7Tracker) return ranks;
+    for (const record of filteredRecords) {
+      const agentCase = agentCases[record.id];
+      if (agentCase) ranks.set(record.id, rankOf(itemFor(record, agentCase, agentLevel, agentSetup)));
+    }
+    return ranks;
+  }, [agentOn, a7Tracker, filteredRecords, agentCases, agentLevel, agentSetup]);
+  const [a7Pin, setA7Pin] = useState<{ id: string; rank: number } | null>(null);
+  if ((a7Pin?.id ?? null) !== selectedRecordId) {
+    const rank = selectedRecordId ? a7Ranks.get(selectedRecordId) : undefined;
+    setA7Pin(selectedRecordId && rank !== undefined ? { id: selectedRecordId, rank } : null);
+  }
+
   const displayedRecords = useMemo(() => {
     const next = [...filteredRecords];
+    const rank = (record: AuthRecord) => (a7Pin?.id === record.id ? a7Pin.rank : (a7Ranks.get(record.id) ?? Number.MAX_SAFE_INTEGER));
     next.sort((a, b) => {
+      if (a7Ranks.size > 0 && rank(a) !== rank(b)) return rank(a) - rank(b);
       const left = sortValue(a, orderBy);
       const right = sortValue(b, orderBy);
       const compared =
@@ -1022,7 +1041,7 @@ export default function PriorAuthTracker2({
       return orderDir === 'asc' ? compared : -compared;
     });
     return next;
-  }, [filteredRecords, orderBy, orderDir]);
+  }, [filteredRecords, orderBy, orderDir, a7Ranks, a7Pin]);
 
   const groups = useMemo(
     () => groupRecords(displayedRecords, grouping, groupOrder, groupDir, orderBy === 'stateDate'),
@@ -1350,7 +1369,7 @@ export default function PriorAuthTracker2({
     isP00 && col.key === 'utilization' ? { ...col, label: 'Utilization' } : col,
   );
   const utilizationVisible = labeledColumns.some((col) => col.key === 'utilization');
-  const agentColumn = { key: 'agent', label: 'Agent', width: 'w-[250px]' };
+  const agentColumn = { key: 'agent', label: 'Agent', width: a7 ? 'w-[380px]' : 'w-[250px]' };
   const TABLE_COLUMNS = isP00
     ? labeledColumns.flatMap((col) => {
         if (col.key === 'utilization') return [col, ordersColumn];
@@ -2159,7 +2178,7 @@ export default function PriorAuthTracker2({
                       </td>
 
                       {agentOn && (
-                      <td className="px-4 py-2 w-[250px]">
+                      <td className={`px-4 py-2 ${a7 ? 'w-[380px]' : 'w-[250px]'}`}>
                         {a7 ? <TrackerCell record={record} /> : today || redesign ? <TodayStatusCell record={record} /> : <AgentStatusCell record={record} />}
                       </td>
                       )}
@@ -2314,7 +2333,11 @@ export default function PriorAuthTracker2({
           onDeleteNote={handleDeleteNote}
           tableCollapsed={tableCollapsed}
           onExpandTable={() => setTableCollapsed(false)}
-          agentPanel={a7 ? <TrackerPanel record={selectedRecord} onOpenRequest={() => setA7Page(true)} /> : undefined}
+          agentPanel={
+            a7 ? (
+              <TrackerPanel record={selectedRecord} records={dashboardRecords} onOpen={setSelectedRecordId} onOpenRequest={() => setA7Page(true)} />
+            ) : undefined
+          }
         />
       )}
 
