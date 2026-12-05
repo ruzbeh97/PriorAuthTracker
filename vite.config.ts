@@ -28,6 +28,7 @@ export default defineConfig({
     },
   },
   server: {
+    allowedHosts: true,
     fs: {
       allow: [rootDir, patientChart],
     },
