@@ -1022,8 +1022,10 @@ export default function PriorAuthTracker2({
     return ranks;
   }, [agentOn, a7Tracker, filteredRecords, agentCases, agentLevel, agentSetup]);
   const [a7Pin, setA7Pin] = useState<{ id: string; rank: number } | null>(null);
-  if ((a7Pin?.id ?? null) !== selectedRecordId) {
+  const [a7PinFor, setA7PinFor] = useState<string | null>(null);
+  if (a7PinFor !== selectedRecordId) {
     const rank = selectedRecordId ? a7Ranks.get(selectedRecordId) : undefined;
+    setA7PinFor(selectedRecordId);
     setA7Pin(selectedRecordId && rank !== undefined ? { id: selectedRecordId, rank } : null);
   }
 
