@@ -4,9 +4,10 @@ import type { RecordUpdate } from './types';
 
 /**
  * Applies the agent's edits to tracker records. Notes and activity entries carry the update id,
- * so applying the same update twice leaves the record unchanged.
+ * so applying the same update twice leaves the record unchanged. `signedAs` is the one name every
+ * update carries in the versions with a single agent.
  */
-export function applyAgentUpdates(records: AuthRecord[], updates: RecordUpdate[]): AuthRecord[] {
+export function applyAgentUpdates(records: AuthRecord[], updates: RecordUpdate[], signedAs?: string): AuthRecord[] {
   if (updates.length === 0) return records;
   return records.map((record) => {
     const mine = updates.filter((update) => update.recordId === record.id);
@@ -18,11 +19,12 @@ export function applyAgentUpdates(records: AuthRecord[], updates: RecordUpdate[]
       if (!update.note) continue;
       const noteId = `agent-n-${update.id}`;
       if (next.notes.some((note) => note.id === noteId)) continue;
-      const note: NoteEntry = { id: noteId, text: update.note, author: AGENT_NAMES[update.by ?? 'response'], timestamp: update.at };
+      const author = signedAs ?? AGENT_NAMES[update.by ?? 'response'];
+      const note: NoteEntry = { id: noteId, text: update.note, author, timestamp: update.at };
       const entry: TimelineEntry = {
         id: `agent-tl-${update.id}`,
         timestamp: update.at,
-        author: AGENT_NAMES[update.by ?? 'response'],
+        author,
         action: { kind: 'note_added', text: update.note },
       };
       next = { ...next, notes: [...next.notes, note], timeline: [...(next.timeline ?? []), entry] };

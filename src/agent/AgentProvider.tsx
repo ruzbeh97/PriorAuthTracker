@@ -5,6 +5,7 @@ import {
   hasAgentsHome,
   hasFullDay,
   hasReviewFixes,
+  isAgent7,
   isAgentEdition,
   usePrototypeVersion,
 } from '../prototypeVersion';
@@ -22,6 +23,7 @@ import {
 } from './agentStore';
 import { stageInfo } from '../agent3/model';
 import { AGENT_NAMES, authDate } from './scripts';
+import { ONE_AGENT_NAME } from './voice';
 
 const SMS_REPLY_DELAY = 4500;
 const TOAST_DURATION = 8000;
@@ -47,7 +49,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   // Agent 4's agents look ahead and finish steps that need no judgment. So do the redesigned versions' agents.
   const proactive = agentsLookAhead(version);
   // Agent 4 and Agent 5 show a request in a list, with no browser beside it to watch a submission in.
-  const listed = proactive || hasAgentsHome(version);
+  // The Agent 7 versions work a request from their home as well, and have one agent to name.
+  const single = isAgent7(version);
+  const listed = proactive || hasAgentsHome(version) || single;
   // The tutorial teaches review and approval, so it always runs at level 2.
   const level = levels && !state.tutorial.active ? state.setup.level : 2;
 
@@ -65,12 +69,16 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     else if (wantsFullDay) dispatch({ type: 'demo/busy-day', on: true, full: true });
   }, [busyElsewhere, wantsFullDay]);
 
-  // First visit to the Agent version walks the authorizer through setup.
+  // First visit to the Agent version walks the authorizer through setup. The tour follows Agent 6's pages,
+  // so the Agent 7 versions, which have none of them, start from their own welcome instead.
   useEffect(() => {
-    if (enabled && !state.setup.tutorialSeen && !state.tutorial.active) {
+    if (enabled && !single && !state.setup.tutorialSeen && !state.tutorial.active) {
       dispatch({ type: 'tutorial/start' });
     }
-  }, [enabled, state.setup.tutorialSeen, state.tutorial.active]);
+  }, [enabled, single, state.setup.tutorialSeen, state.tutorial.active]);
+  useEffect(() => {
+    if (single && state.tutorial.active) dispatch({ type: 'tutorial/end' });
+  }, [single, state.tutorial.active]);
 
   // Every wait in the flow (drafting, portal steps, the payer's reply, a patient's text back,
   // a toast on screen) is one timer keyed to the state it belongs to.
@@ -143,7 +151,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           name: task.name,
           assignedTo: task.assignedTo,
           assigneeKind: 'person',
-          assignedBy: AGENT_NAMES[stageInfo(agentCase.stage).agent],
+          assignedBy: single ? ONE_AGENT_NAME : AGENT_NAMES[stageInfo(agentCase.stage).agent],
           patient: agentCase.snapshot.patientName,
           priority: 'High',
           status: 'Not Started',
@@ -156,7 +164,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
         window.dispatchEvent(new CustomEvent(AGENT_TASK_EVENT, { detail: row }));
       }
     }
-  }, [on, state.cases]);
+  }, [on, single, state.cases]);
 
   const actions = useMemo<AgentActions>(
     () => ({

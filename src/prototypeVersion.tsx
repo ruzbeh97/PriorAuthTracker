@@ -14,6 +14,8 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 // look, one helper behind every count, a Denied state, and a queue that holds up on a busy day.
 // "AFD Agent 6" sits in the same group but is a copy of "Agent 3": it takes every path Agent 3 takes, and
 // adds Agent 5's agents list as a tab beside the dashboard.
+// The "Agent 7" versions are copies of Agent 6 with one agent instead of two and a far simpler home. Each is a
+// different answer to what that home is, so they can be compared side by side.
 export const PROTOTYPE_VERSIONS = [
   'P00',
   'P0',
@@ -29,11 +31,36 @@ export const PROTOTYPE_VERSIONS = [
   'AFD Agent 5',
   'AFD Agent 4.2',
   'AFD Agent 6',
+  'Agent 7',
+  'Agent 7.1',
+  'Agent 7.2',
+  'Agent 7.3',
+  'Agent 7.4',
+  'Agent 7.5',
+  'Agent 7.6',
+  'Agent 7.7',
+  'Agent 7.8',
 ] as const;
 
 export type PrototypeVersion = (typeof PROTOTYPE_VERSIONS)[number];
 
 export type RedesignVersion = 'AFD Agent 3' | 'AFD Agent 4' | 'AFD Agent 5' | 'AFD Agent 4.2';
+
+/** What an Agent 7 version opens on. */
+export type Agent7Home = 'list' | 'desks' | 'card' | 'brief' | 'tracker' | 'conversation' | 'inbox' | 'dashboard' | 'today';
+
+/** The Agent 7 versions in the order the picker lists them, each with the two words that say what its home is. */
+export const AGENT7_VERSIONS: Array<{ id: PrototypeVersion; number: string; words: string; home: Agent7Home; about: string }> = [
+  { id: 'Agent 7', number: 'Agent 7', words: 'One List', home: 'list', about: 'Everything in one list: what needs you, what is in progress, and what is done.' },
+  { id: 'Agent 7.1', number: '7.1', words: 'Two Desks', home: 'desks', about: 'The same list split in two: requests to send, and answers that came back.' },
+  { id: 'Agent 7.2', number: '7.2', words: 'One Card', home: 'card', about: 'One request at a time, most urgent first.' },
+  { id: 'Agent 7.3', number: '7.3', words: 'Batch Brief', home: 'brief', about: 'A short brief, with one row for each kind of decision.' },
+  { id: 'Agent 7.4', number: '7.4', words: 'Tracker Agent', home: 'tracker', about: 'No agent page. The agent lives in the authorization table.' },
+  { id: 'Agent 7.5', number: '7.5', words: 'One Conversation', home: 'conversation', about: 'A single conversation with the agent.' },
+  { id: 'Agent 7.6', number: '7.6', words: 'Chat Inbox', home: 'inbox', about: 'An inbox of what needs you, with a thread for each request.' },
+  { id: 'Agent 7.7', number: '7.7', words: 'One Dashboard', home: 'dashboard', about: "Agent 6's dashboard, cut down to one agent." },
+  { id: 'Agent 7.8', number: '7.8', words: 'Today Chat', home: 'today', about: "Today's list, with the agent to talk to beside it." },
+];
 
 /**
  * Versions the picker lists under a heading of their own, with the name each goes by inside it.
@@ -54,6 +81,11 @@ export const VERSION_GROUPS: Array<{
       { id: 'AFD Agent 5', label: 'Agent 5.1' },
       { id: 'AFD Agent 6', label: 'Agent 6' },
     ],
+  },
+  {
+    name: 'Agent 7',
+    short: 'A7',
+    versions: AGENT7_VERSIONS.map((entry) => ({ id: entry.id, label: `${entry.number} ${entry.words}` })),
   },
 ];
 
@@ -82,6 +114,21 @@ export function hasReviewFixes(version: PrototypeVersion): boolean {
   return version === 'AFD Agent 4.2';
 }
 
+/** What an Agent 7 version opens on, or null for every other version. */
+export function agent7Home(version: PrototypeVersion): Agent7Home | null {
+  return AGENT7_VERSIONS.find((entry) => entry.id === version)?.home ?? null;
+}
+
+/** True for the Agent 7 versions: Agent 6's requests and settings, worked by one agent from a simpler home. */
+export function isAgent7(version: PrototypeVersion): boolean {
+  return agent7Home(version) !== null;
+}
+
+/** Agent 6, and the Agent 7 versions that are copies of it. What Agent 6 added to Agent 3 hangs on this. */
+function isAgent6Based(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6' || isAgent7(version);
+}
+
 /** True for the agent prototypes. */
 export function isAgentEdition(version: PrototypeVersion): boolean {
   return (
@@ -90,7 +137,7 @@ export function isAgentEdition(version: PrototypeVersion): boolean {
     version === 'Agent 3' ||
     version === 'Agent 4' ||
     version === 'Agent 5' ||
-    version === 'AFD Agent 6' ||
+    isAgent6Based(version) ||
     isRedesign(version)
   );
 }
@@ -102,7 +149,7 @@ export function hasAgentCasePage(version: PrototypeVersion): boolean {
     version === 'Agent 3' ||
     version === 'Agent 4' ||
     version === 'Agent 5' ||
-    version === 'AFD Agent 6' ||
+    isAgent6Based(version) ||
     isRedesign(version)
   );
 }
@@ -114,7 +161,7 @@ export function hasAgentDashboard(version: PrototypeVersion): boolean {
 
 /** Agent 6 draws each agent with Agent 5's mark, in the agent's colour, wherever Agent 3 draws its water or flame. */
 export function hasAgentEmblems(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6';
+  return isAgent6Based(version);
 }
 
 /**
@@ -122,7 +169,7 @@ export function hasAgentEmblems(version: PrototypeVersion): boolean {
  * and peer-to-peer reviews, so twenty-five requests wait on the authorizer.
  */
 export function hasFullDay(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6';
+  return isAgent6Based(version);
 }
 
 /** Agent 6 has Agent 5's agents list as a second home tab, beside Agent 3's dashboard. */
@@ -132,7 +179,7 @@ export function hasAgentList(version: PrototypeVersion): boolean {
 
 /** Agent 6 says who approved a request and how ("Aetna approved it by fax"), where Agent 3 says "Read from fax". */
 export function hasPlainWording(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6';
+  return isAgent6Based(version);
 }
 
 /** Agent 6 leaves the level and settings chips off the top of each agent's page, where Agent 3 lists them. */
@@ -142,12 +189,12 @@ export function hasBareAgentHeader(version: PrototypeVersion): boolean {
 
 /** Agent 6 opens Agent settings as a page in the tracker, with room to set things per payer. First-run setup stays a dialog. */
 export function hasSettingsPage(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6';
+  return isAgent6Based(version);
 }
 
 /** Agent 6's portal setup keeps each portal's web address and lets the clinic add portals of its own. */
 export function hasPortalList(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6';
+  return isAgent6Based(version);
 }
 
 /**
@@ -155,12 +202,12 @@ export function hasPortalList(version: PrototypeVersion): boolean {
  * payer portal's home page until the agent opens a session. Earlier versions toggle between the two.
  */
 export function hasSplitWorkspace(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6';
+  return isAgent6Based(version);
 }
 
 /** Agent 6 works a request from the agent's page: the request page's agent conversation and decision sit beside the list. */
 export function hasInlineDecisions(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6';
+  return isAgent6Based(version);
 }
 
 /**
@@ -168,7 +215,7 @@ export function hasInlineDecisions(version: PrototypeVersion): boolean {
  * call a task out to anyone "Waiting on others" instead of naming peer-to-peer.
  */
 export function hasDraftingGroups(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6';
+  return isAgent6Based(version);
 }
 
 /**
@@ -186,7 +233,7 @@ export function hasJoinedYourStep(version: PrototypeVersion): boolean {
  * where it waits for the authorizer to ask for the extension. Agent 3 leaves it with the payer response agent.
  */
 export function hasExtensionsDue(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6';
+  return isAgent6Based(version);
 }
 
 /**
@@ -194,7 +241,7 @@ export function hasExtensionsDue(version: PrototypeVersion): boolean {
  * beside a "Coming up" view of dates at risk. Agent 3 lists every step the agents logged.
  */
 export function hasAttentionActivity(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6';
+  return isAgent6Based(version);
 }
 
 /**
@@ -232,9 +279,9 @@ function loadVersion(): PrototypeVersion {
     const selected = window.localStorage.getItem(SELECTED_KEY);
     if (PROTOTYPE_VERSIONS.includes(selected as PrototypeVersion)) return selected as PrototypeVersion;
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    return PROTOTYPE_VERSIONS.includes(stored as PrototypeVersion) ? (stored as PrototypeVersion) : 'AFD Agent 6';
+    return PROTOTYPE_VERSIONS.includes(stored as PrototypeVersion) ? (stored as PrototypeVersion) : 'Agent 7';
   } catch {
-    return 'AFD Agent 6';
+    return 'Agent 7';
   }
 }
 

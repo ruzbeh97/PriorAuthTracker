@@ -21,6 +21,8 @@ import type {
   SourceChannel,
 } from './types';
 
+import { ONE_AGENT_NAME } from './voice';
+
 // Everything in this file is synthetic prototype data. Names come from the tracker's mock
 // records, phone numbers use the reserved 555-01xx range, and email uses .example domains.
 
@@ -28,7 +30,7 @@ import type {
 export const AGENT_NAMES = { drafting: 'Drafting Agent', response: 'Payer Response Agent' } as const;
 
 export function isAgentAuthor(author: string): boolean {
-  return author === AGENT_NAMES.drafting || author === AGENT_NAMES.response;
+  return author === AGENT_NAMES.drafting || author === AGENT_NAMES.response || author === ONE_AGENT_NAME;
 }
 
 export const AGENT_LEVELS: Array<{ level: AgentLevel; name: string; agent: string[]; you: string[] }> = [

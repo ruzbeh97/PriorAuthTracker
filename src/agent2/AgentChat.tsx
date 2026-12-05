@@ -5,13 +5,14 @@ import { actorOf, stageInfo } from '../agent3/model';
 import { AGENT_NAMES, formatWhen } from '../agent/scripts';
 import type { AgentCase, AgentEvent } from '../agent/types';
 import { AgentMark } from '../agent/ui';
+import { useVoice } from '../agent/voice';
 import { daysFromToday } from '../cart/clinical';
 import type { UploadedFile } from '../cart/documents';
 
 type Turn = { from: 'agent'; name: string; events: AgentEvent[] } | { from: 'user'; event: AgentEvent };
 
 /** Back-to-back agent events read as one message, the way a person sends a few lines at once. */
-function turnsFor(events: AgentEvent[], fallback: string): Turn[] {
+function turnsFor(events: AgentEvent[], fallback: string, say: (text: string) => string): Turn[] {
   const turns: Turn[] = [];
   for (const entry of events) {
     if (entry.byUser) {
@@ -20,7 +21,7 @@ function turnsFor(events: AgentEvent[], fallback: string): Turn[] {
     }
     // Each line is said by one of the two agents. A line about the provider or patient is the agent holding the request.
     const actor = actorOf(entry);
-    const name = actor === 'drafting' || actor === 'response' ? AGENT_NAMES[actor] : fallback;
+    const name = actor === 'drafting' || actor === 'response' ? say(AGENT_NAMES[actor]) : fallback;
     const last = turns.at(-1);
     if (last?.from === 'agent' && last.name === name) last.events.push(entry);
     else turns.push({ from: 'agent', name, events: [entry] });
@@ -279,8 +280,9 @@ export default function AgentChat({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const decisionTop = useRef<HTMLDivElement>(null);
-  const holder = AGENT_NAMES[stageInfo(agentCase.stage).agent];
-  const turns = turnsFor(agentCase.events, holder);
+  const say = useVoice();
+  const holder = say(AGENT_NAMES[stageInfo(agentCase.stage).agent]);
+  const turns = turnsFor(agentCase.events, holder, say);
   const uploads = agentCase.uploads ?? [];
   const count = agentCase.events.length;
 
