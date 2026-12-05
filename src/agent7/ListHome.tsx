@@ -37,10 +37,11 @@ const DESKS: Array<{ id: Desk; label: string }> = [
   { id: 'back', label: 'Came back' },
 ];
 
-/** A request stays in the section it was opened in, so acting on it does not move it out from under the authorizer. */
+/** A request stays where it was opened, section and row, so acting on it does not move it out from under the authorizer. */
 interface Pin {
   id: string;
   section: Section;
+  index: number;
 }
 
 function deskStatus(desk: Desk, items: Item[]): string {
@@ -72,7 +73,19 @@ export default function ListHome({ items, open, onOpen, onOpenRequest, onOpenTab
 
   const sectionOf = (item: Item): Section => (pin?.id === item.id && open === item.id ? pin.section : item.section);
   const shown = desks ? items.filter((item) => item.desk === desk || item.id === open) : items;
-  const inPlace = (section: Section) => shown.filter((item) => sectionOf(item) === section);
+  const inPlace = (section: Section) => {
+    const list = shown.filter((item) => sectionOf(item) === section);
+    const held = pin && open === pin.id && pin.section === section ? list.findIndex((item) => item.id === pin.id) : -1;
+    if (held === -1) return list;
+    const [item] = list.splice(held, 1);
+    list.splice(Math.min(pin!.index, list.length), 0, item);
+    return list;
+  };
+  const pinFor = (item: Item): Pin => ({
+    id: item.id,
+    section: item.section,
+    index: items.filter((entry) => entry.section === item.section && (!desks || entry.desk === item.desk)).findIndex((entry) => entry.id === item.id),
+  });
   const needs = inPlace('needs');
   const kinds = KINDS.filter((kind) => ofKind(needs, kind).length > 0);
   const activeFilter = filter && kinds.includes(filter) ? filter : null;
@@ -84,13 +97,13 @@ export default function ListHome({ items, open, onOpen, onOpenRequest, onOpenTab
       setPin(null);
       return;
     }
-    setPin({ id: item.id, section: item.section });
+    setPin(pinFor(item));
     onOpen(item.id);
   };
   const openRecord = (recordId: string) => {
     const item = items.find((entry) => entry.id === recordId);
     if (!item) return;
-    setPin({ id: item.id, section: item.section });
+    setPin(pinFor(item));
     if (desks) setDesk(item.desk);
     onOpen(item.id);
   };
@@ -99,7 +112,9 @@ export default function ListHome({ items, open, onOpen, onOpenRequest, onOpenTab
     <ul className={`flex flex-col divide-y divide-outline overflow-hidden ${CARD}`}>
       {list.map((item) => {
         const isOpen = open === item.id;
-        const next = isOpen && item.section !== 'needs' ? nextNeeding(items, item.id) : null;
+        // The next one is the one below it in the list it is being read in, where there is one.
+        const below = list.slice(list.indexOf(item) + 1).find((entry) => entry.section === 'needs');
+        const next = isOpen && item.section !== 'needs' ? (below ?? nextNeeding(items, item.id)) : null;
         return (
           <li key={item.id} className="@container">
             <ItemRow item={item} open={isOpen} onClick={() => toggle(item)} />
