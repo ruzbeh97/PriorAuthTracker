@@ -1,0 +1,8 @@
+/*
+ * The prototype's own stylesheet: its Tailwind theme (colors, type, radii) and fonts.
+ * The video adds no theme of its own, so the two cannot drift apart.
+ */
+@import "../../src/index.css";
+
+/* Tailwind only looks inside this folder by default. The classes live in the prototype. */
+@source "../../src";
