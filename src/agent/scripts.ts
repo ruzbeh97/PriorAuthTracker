@@ -21,7 +21,7 @@ import type {
   SourceChannel,
 } from './types';
 
-import { ONE_AGENT_NAME } from './voice';
+import { AUTH_AGENT_NAME, ONE_AGENT_NAME } from './voice';
 
 // Everything in this file is synthetic prototype data. Names come from the tracker's mock
 // records, phone numbers use the reserved 555-01xx range, and email uses .example domains.
@@ -29,8 +29,11 @@ import { ONE_AGENT_NAME } from './voice';
 /** The two agents, named by the job each does, so a name on a note or message says which one acted. */
 export const AGENT_NAMES = { drafting: 'Drafting Agent', response: 'Payer Response Agent' } as const;
 
+/** The scripted request the tour follows from draft to patient text. */
+export const TOUR_RECORD = 'cpt-2';
+
 export function isAgentAuthor(author: string): boolean {
-  return author === AGENT_NAMES.drafting || author === AGENT_NAMES.response || author === ONE_AGENT_NAME;
+  return author === AGENT_NAMES.drafting || author === AGENT_NAMES.response || author === ONE_AGENT_NAME || author === AUTH_AGENT_NAME;
 }
 
 export const AGENT_LEVELS: Array<{ level: AgentLevel; name: string; agent: string[]; you: string[] }> = [

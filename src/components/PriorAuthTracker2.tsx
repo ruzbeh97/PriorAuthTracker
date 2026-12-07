@@ -20,6 +20,7 @@ import {
   hasAgentsHome,
   hasAgentList,
   hasFullDay,
+  hasQueueHome,
   hasReviewFixes,
   hasSettingsPage,
   isRedesign,
@@ -63,11 +64,14 @@ import { queueOf } from '../afd42/queue';
 import { busyDayRecords, isBusyRecord } from '../agent/busyDay';
 import { initialPackage, type PackageState, type PackageUpdate, type PortalSubmission } from '../cart/packageState';
 import { AgentStatusCell, AgentTrackerHeader } from '../agent/TrackerAgent';
-import { ONE_AGENT_NAME } from '../agent/voice';
+import { oneAgentName } from '../agent/voice';
 import Agent7Home from '../agent7/Agent7Home';
 import { itemFor, rankOf, type Section } from '../agent7/model';
 import { TrackerBar, TrackerCell, TrackerPanel } from '../agent7/TrackerHome';
 import type { AgentCase, AgentStage, RecordUpdate } from '../agent/types';
+import QueueHome from '../agent61/QueueHome';
+import { INITIAL_QUEUE_VIEW, type QueueView } from '../agent61/model';
+import { DASHBOARD_TAB, QUEUE_TAB } from '../agent61/view';
 
 // Agent edits to note-driven authorizations are handed to the app shell once. The shell keeps
 // those records, so replaying an edit after the tracker remounts would undo later changes.
@@ -716,6 +720,9 @@ export default function PriorAuthTracker2({
   const a7 = agent7Home(version);
   const a7Tracker = a7 === 'tracker';
   const [a7Open, setA7Open] = useState<string | null>(null);
+  // Agent 6.1's home is one queue: which step it lists, and the request open beside it.
+  const queueHome = hasQueueHome(version);
+  const [queueView, setQueueView] = useState<QueueView>(INITIAL_QUEUE_VIEW);
   // There a request opens beside the table, or in place on the home. Its own page is one more step.
   const [a7Page, setA7Page] = useState(false);
   // 7.4's table starts on what needs the authorizer, until they choose otherwise.
@@ -871,8 +878,8 @@ export default function PriorAuthTracker2({
         agentUpdatesToPublish.current.push(update);
       }
     }
-    setRecords((current) => applyAgentUpdates(current, pending, a7 ? ONE_AGENT_NAME : undefined));
-  }, [agentOn, agentLog, records, a7]);
+    setRecords((current) => applyAgentUpdates(current, pending, oneAgentName(version)));
+  }, [agentOn, agentLog, records, version]);
 
   // Note-driven authorizations also live in the app shell, which syncs them back to the chart.
   useEffect(() => {
@@ -926,6 +933,10 @@ export default function PriorAuthTracker2({
           setDashboardView({ kind: 'home' });
         }
         setAgentsView((before) => ({ ...before, openRow: recordId }));
+      } else if (queueHome && dashboardView.kind !== 'table' && agentCases[recordId]) {
+        // In Agent 6.1 a request opens beside the queue, where it is worked. One whose page is open stays there.
+        if (selectedRecordId !== recordId) setSelectedRecordId(null);
+        setQueueView((before) => ({ ...before, screen: 'queue', open: recordId, reveal: undefined }));
       } else if (a7 && !a7Tracker && dashboardView.kind !== 'table' && agentCases[recordId]) {
         // On an Agent 7 home a request opens in place too.
         if (selectedRecordId !== recordId) setSelectedRecordId(null);
@@ -945,6 +956,7 @@ export default function PriorAuthTracker2({
   const agentsOnScreen = (agentsHome || agentListRows) && dashboardView.kind !== 'table';
   // Agent 4.2 has its own All Authorizations tab, so the table view left open in another version does not apply to it.
   const afdOnScreen = redesign && (fixes || dashboardView.kind !== 'table');
+  const queueOnScreen = queueHome && dashboardView.kind !== 'table';
   const openRecordId =
     selectedRecordId ??
     (todayOnScreen
@@ -955,7 +967,9 @@ export default function PriorAuthTracker2({
           ? afdView.open
           : a7 && !a7Tracker && dashboardView.kind !== 'table'
             ? a7Open
-            : null);
+            : queueOnScreen && queueView.screen === 'queue'
+              ? queueView.open
+              : null);
   useEffect(() => {
     agentActions.setOpenRecord(openRecordId);
     return () => agentActions.setOpenRecord(null);
@@ -1454,7 +1468,9 @@ export default function PriorAuthTracker2({
                 ? 'Back to Today'
                 : agentsOnScreen
                   ? 'Back to agents'
-                  : undefined
+                  : queueOnScreen
+                    ? 'Back to the queue'
+                    : undefined
           }
           renderDecision={redesign ? renderAfdBrief : today ? renderBrief : undefined}
           renderStatus={redesign ? renderAfdStatus : today ? renderStanding : undefined}
@@ -1604,6 +1620,20 @@ export default function PriorAuthTracker2({
     );
   }
 
+  if (queueOnScreen) {
+    return (
+      <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
+        <QueueHome
+          records={dashboardRecords}
+          view={queueView}
+          onViewChange={setQueueView}
+          onOpenRequest={setSelectedRecordId}
+          onOpenTable={() => setDashboardView({ kind: 'table' })}
+        />
+      </main>
+    );
+  }
+
   if (hasAgentDashboard(version) && dashboardView.kind !== 'table') {
     return (
       <main className="flex flex-1 min-w-0 min-h-0 relative overflow-hidden p-2">
@@ -1671,10 +1701,18 @@ export default function PriorAuthTracker2({
         <div className="flex items-center px-4 pt-3">
           <AgentViewSwitch
             view="table"
-            home={hasAgentToday(version) ? TODAY_HOME : undefined}
+            home={hasAgentToday(version) ? TODAY_HOME : queueHome ? DASHBOARD_TAB : undefined}
             // The redesigned Agent 3 has a Measures view beside its Agents view, so the table offers both.
             second={
-              hasAgentList(version)
+              queueHome
+                ? {
+                    ...QUEUE_TAB,
+                    onSelect: () => {
+                      setQueueView((before) => ({ ...before, screen: 'queue', reveal: undefined }));
+                      setDashboardView({ kind: 'home' });
+                    },
+                  }
+                : hasAgentList(version)
                 ? {
                     ...AGENT_LIST_TAB,
                     onSelect: () => {
@@ -1697,6 +1735,7 @@ export default function PriorAuthTracker2({
               if (next !== 'agents') return;
               // "Agents" means the Agents view, not whichever view of the home was last open.
               if (redesign) setAfdView((before) => ({ ...before, boardTab: 'agents' }));
+              if (queueHome) setQueueView((before) => ({ ...before, screen: 'dashboard', reveal: undefined }));
               setListTab(false);
               setDashboardView({ kind: 'home' });
             }}
@@ -1704,6 +1743,7 @@ export default function PriorAuthTracker2({
         </div>
       )}
       {/* The redesigned versions keep their decisions on the home page, as Agent 4 does, so the table has no queue cards. */}
+      {/* Agent 6.1 counts its requests on the dashboard, so the table doesn't count them a second way. */}
       {agent.enabled &&
         (a7 ? (
           <TrackerBar
@@ -1714,7 +1754,7 @@ export default function PriorAuthTracker2({
             onOpenRecord={setSelectedRecordId}
           />
         ) : (
-          <AgentTrackerHeader records={baseFilteredRecords} cards={!today && !redesign} />
+          <AgentTrackerHeader records={baseFilteredRecords} cards={!today && !redesign && !queueHome} />
         ))}
 
       {/* Scorecards */}

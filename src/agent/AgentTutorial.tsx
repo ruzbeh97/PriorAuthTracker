@@ -2,14 +2,14 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Check, MousePointerClick } from 'lucide-react';
 import { bringIntoView, outOfSight } from '../afd/scroll';
-import { hasAgentDashboard, hasAgentToday, hasAgentsHome, isRedesign, usePrototypeVersion } from '../prototypeVersion';
+import { hasAgentDashboard, hasAgentToday, hasAgentsHome, hasOneAgent, isRedesign, usePrototypeVersion } from '../prototypeVersion';
 import { useAgent, type AgentActions } from './agentStore';
-import { firstName, portalById } from './scripts';
+import { TOUR_RECORD, firstName, portalById } from './scripts';
 import type { AgentState } from './types';
 import { AgentMark, Spinner } from './ui';
+import { oneAgentName } from './voice';
 
-/** The scripted request the tour follows from draft to patient text. */
-const DEMO_RECORD = 'cpt-2';
+const DEMO_RECORD = TOUR_RECORD;
 const FIRST_TOUR_STEP = 2;
 const LAST_STEP = 11;
 const TOUR_LENGTH = LAST_STEP - FIRST_TOUR_STEP;
@@ -615,7 +615,7 @@ function redesignCoach(
 }
 
 /** On the Agent 3 dashboard the queue is a panel to read, and in the table it is a filter to click. */
-function tourCoach(state: AgentState, actions: AgentActions, home: TourHome, redesign: boolean): Coach | null {
+function tourCoach(state: AgentState, actions: AgentActions, home: TourHome, redesign: boolean, oneName?: string): Coach | null {
   const { step } = state.tutorial;
   const demo = state.cases[DEMO_RECORD];
   if (!demo || step < FIRST_TOUR_STEP || step >= LAST_STEP) return null;
@@ -647,6 +647,17 @@ function tourCoach(state: AgentState, actions: AgentActions, home: TourHome, red
 
   switch (step) {
     case 2:
+      if (dashboard && oneName) {
+        return {
+          label,
+          title: 'One agent, and one list that waits on you',
+          body: `The ${oneName} takes every request from the signed order to the payer's answer. Needs your decision is the only list that waits on you, most pressing first.`,
+          target: tour('agent-card-needs-you'),
+          placement: 'bottom',
+          dim: true,
+          next,
+        };
+      }
       if (dashboard) {
         return {
           label,
@@ -828,6 +839,9 @@ export default function AgentTutorial() {
         ? 'dashboard'
         : 'table';
   const redesign = isRedesign(version);
+  // Agent 6.1 has one agent with a name of its own, so the tour introduces it by that name.
+  const oneName = hasOneAgent(version) ? oneAgentName(version) : undefined;
+  const meet = oneName ? `Meet your ${oneName}` : 'Meet your authorization agent';
   // Where the agents look ahead, the tour introduces them that way and the text is sent from the request itself.
   const today = home === 'today' || redesign;
   const { active, step } = state.tutorial;
@@ -903,11 +917,11 @@ export default function AgentTutorial() {
   if (step === 0) {
     const ready = setup.complete;
     return createPortal(
-      <CenterCard redesign={redesign} label={today ? 'Meet your authorization agents' : 'Meet your authorization agent'}>
+      <CenterCard redesign={redesign} label={today ? 'Meet your authorization agents' : meet}>
         <div className="flex items-center gap-3">
           <AgentMark size={32} />
           <h2 className="text-lg font-medium text-text-primary">
-            {today ? 'Meet your authorization agents' : 'Meet your authorization agent'}
+            {today ? 'Meet your authorization agents' : meet}
           </h2>
         </div>
         <p className="text-sm leading-5 text-text-secondary">
@@ -1007,7 +1021,7 @@ export default function AgentTutorial() {
   }
 
   const coach =
-    step === 1 ? (setupModal.open ? setupCoach(state, redesign) : null) : tourCoach(state, actions, home, redesign);
+    step === 1 ? (setupModal.open ? setupCoach(state, redesign) : null) : tourCoach(state, actions, home, redesign, oneName);
   if (!coach) return null;
 
   return createPortal(

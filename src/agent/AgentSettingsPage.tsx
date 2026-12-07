@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Check, Clock, FileStack, Info, ListChecks, MailCheck, Minus, Pencil, Plus, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import { Emblem } from '../agent5/parts';
 import { AGENT_COLOR, MARK_COLORS } from '../agent5/model';
@@ -6,7 +6,17 @@ import { useAgent } from './agentStore';
 import { InboxesStep, LevelStep, PayerRulesStep, PortalsStep } from './AgentSetupModal';
 import { AGENTS_STEP, INBOXES_STEP, LEVEL_STEP, PACKET_DOCUMENTS, PAYER_RULES_STEP, SETTINGS_PAYERS, WATCH_CHANNELS, settingsPayers } from './scripts';
 import { Spinner } from './ui';
-import { isAgent7, usePrototypeVersion } from '../prototypeVersion';
+import { hasOneAgent, hasSettingsFeedback, usePrototypeVersion } from '../prototypeVersion';
+import {
+  DocumentReadingLine,
+  DraftingNoteReading,
+  FollowUpHint,
+  PrecedenceNote,
+  ResponseNoteReading,
+  TimingSummary,
+  UsualAnswer,
+} from '../agent61/SettingsFeedback';
+import { customPayers } from '../agent61/settingsModel';
 import type {
   AgentNote,
   AgentTeam,
@@ -212,6 +222,8 @@ function DocumentForm({
  */
 function PacketMatrix({ drafting, onChange }: { drafting: DraftingAgentSettings; onChange: (patch: Partial<DraftingAgentSettings>) => void }) {
   const { packetByPayer: value, customDocuments } = drafting;
+  // Agent 6.1: a described document says back what the agent will look for.
+  const feedback = hasSettingsFeedback(usePrototypeVersion().version);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const rows: Array<{ key: string; name: string; custom?: CustomDocument }> = [
@@ -290,8 +302,10 @@ function PacketMatrix({ drafting, onChange }: { drafting: DraftingAgentSettings;
             }
             const count = SETTINGS_PAYERS.filter((payer) => has(payer, key)).length;
             const all = count === SETTINGS_PAYERS.length ? 'on' : count === 0 ? 'off' : 'some';
+            const read = feedback && custom;
             return (
-              <tr key={key} className="group h-10 border-b border-outline">
+              <Fragment key={key}>
+              <tr className={`group h-10 ${read ? '' : 'border-b border-outline'}`}>
                 <td className="w-full max-w-0 px-3">
                   {custom ? (
                     <div className="flex items-center gap-1.5 py-1.5">
@@ -339,6 +353,14 @@ function PacketMatrix({ drafting, onChange }: { drafting: DraftingAgentSettings;
                   </td>
                 ))}
               </tr>
+              {read && (
+                <tr className="border-b border-outline">
+                  <td colSpan={columns} className="px-3 pb-2">
+                    <DocumentReadingLine description={custom.description} />
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             );
           })}
           <tr>
@@ -421,12 +443,18 @@ function TimingTable({
   response,
   payers,
   onChange,
+  advice,
 }: {
   response: ResponseAgentSettings;
   payers: string[];
   onChange: (patch: Partial<ResponseAgentSettings>) => void;
+  /** Agent 6.1: each payer's usual answer time and a suggested follow-up, and a way to that payer's rules. */
+  advice?: { rules: Record<string, string[]>; onOpenRules: () => void };
 }) {
   const { timingByPayer } = response;
+  const [onlyCustom, setOnlyCustom] = useState(false);
+  const custom = customPayers(response, payers);
+  const shown = advice && onlyCustom && custom.length > 0 ? custom : payers;
   const setPayer = (payer: string, field: 'checkEvery' | 'followUpAfter', next: Interval) =>
     onChange({ timingByPayer: { ...timingByPayer, [payer]: { ...timingByPayer[payer], [field]: next } } });
   const reset = (payer: string) => {
@@ -436,6 +464,8 @@ function TimingTable({
   };
 
   return (
+    <>
+    {advice && <TimingSummary response={response} payers={payers} onlyCustom={onlyCustom} onOnlyCustom={setOnlyCustom} onChange={onChange} />}
     <div className="overflow-x-auto rounded-lg border border-outline">
       <table className="w-full min-w-[560px] border-collapse text-[13px]">
         <thead>
@@ -443,6 +473,7 @@ function TimingTable({
             <th className="px-3 font-medium">Payer</th>
             <th className="px-3 font-medium">Check the portal every</th>
             <th className="px-3 font-medium">Follow up when there's no decision after</th>
+            {advice && <th className="px-3 font-medium">Its rules</th>}
             <th className="w-10" />
           </tr>
         </thead>
@@ -458,15 +489,17 @@ function TimingTable({
             <td className="px-3">
               <IntervalInput label="Default follow-up" value={response.followUpAfter} muted={false} onChange={(next) => onChange({ followUpAfter: next })} />
             </td>
+            {advice && <td />}
             <td />
           </tr>
-          {payers.map((payer) => {
+          {shown.map((payer) => {
             const own = timingByPayer[payer];
             return (
               <tr key={payer} className="h-12 border-b border-outline last:border-b-0">
                 <td className="px-3">
                   <span className="text-text-primary">{payer}</span>
-                  {own && <span className="block text-[11px] leading-4 text-primary">Custom</span>}
+                  {own && <span className={advice ? 'ml-1.5 text-[11px] leading-4 text-primary' : 'block text-[11px] leading-4 text-primary'}>Custom</span>}
+                  {advice && <UsualAnswer payer={payer} response={response} />}
                 </td>
                 <td className="px-3">
                   <IntervalInput
@@ -477,13 +510,23 @@ function TimingTable({
                   />
                 </td>
                 <td className="px-3">
-                  <IntervalInput
-                    label={`${payer} follow-up`}
-                    value={own?.followUpAfter ?? response.followUpAfter}
-                    muted={!own?.followUpAfter}
-                    onChange={(next) => setPayer(payer, 'followUpAfter', next)}
-                  />
+                  <span className="flex items-center gap-2">
+                    <IntervalInput
+                      label={`${payer} follow-up`}
+                      value={own?.followUpAfter ?? response.followUpAfter}
+                      muted={!own?.followUpAfter}
+                      onChange={(next) => setPayer(payer, 'followUpAfter', next)}
+                    />
+                    {advice && <FollowUpHint payer={payer} response={response} onApply={(next) => setPayer(payer, 'followUpAfter', next)} />}
+                  </span>
                 </td>
+                {advice && (
+                  <td className="px-3">
+                    <button type="button" onClick={advice.onOpenRules} title={`Open ${payer}'s rules`} className="whitespace-nowrap text-[13px] font-medium text-primary hover:underline">
+                      {(advice.rules[payer] ?? []).length === 0 ? 'Add rules' : `${advice.rules[payer].length} ${advice.rules[payer].length === 1 ? 'rule' : 'rules'}`}
+                    </button>
+                  </td>
+                )}
                 <td className="pr-2">
                   {own && (
                     <button type="button" onClick={() => reset(payer)} aria-label={`Use the defaults for ${payer}`} title="Use the defaults" className={ICON_BUTTON}>
@@ -497,10 +540,24 @@ function TimingTable({
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 
-function NoteRow({ note, index, onSave, onDelete }: { note: AgentNote; index: number; onSave: (text: string) => void; onDelete: () => void }) {
+function NoteRow({
+  note,
+  index,
+  onSave,
+  onDelete,
+  reading,
+}: {
+  note: AgentNote;
+  index: number;
+  onSave: (text: string) => void;
+  onDelete: () => void;
+  /** Agent 6.1: how the agent reads the instruction, shown under it. */
+  reading?: ReactNode;
+}) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(note.text);
   const save = () => {
@@ -553,7 +610,14 @@ function NoteRow({ note, index, onSave, onDelete }: { note: AgentNote; index: nu
         </div>
       ) : (
         <>
-          <p className="min-w-0 flex-1 text-[13px] leading-5 text-text-primary">{note.text}</p>
+          {reading ? (
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <p className="text-[13px] leading-5 text-text-primary">{note.text}</p>
+              {reading}
+            </div>
+          ) : (
+            <p className="min-w-0 flex-1 text-[13px] leading-5 text-text-primary">{note.text}</p>
+          )}
           <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
             <button type="button" onClick={() => setEditing(true)} aria-label={`Edit instruction ${index + 1}`} title="Edit" className={ICON_BUTTON}>
               <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
@@ -574,11 +638,14 @@ function Notes({
   suggestions,
   placeholder,
   onChange,
+  reading,
 }: {
   notes: AgentNote[];
   suggestions: string[];
   placeholder: string;
   onChange: (next: AgentNote[]) => void;
+  /** Agent 6.1: what to show under each instruction, so the clinic can see it was understood. */
+  reading?: (note: AgentNote) => ReactNode;
 }) {
   const [draft, setDraft] = useState('');
   const add = (text: string) => {
@@ -600,6 +667,7 @@ function Notes({
               index={index}
               onSave={(text) => onChange(notes.map((entry) => (entry.id === note.id ? { ...entry, text } : entry)))}
               onDelete={() => onChange(notes.filter((entry) => entry.id !== note.id))}
+              reading={reading?.(note)}
             />
           ))}
         </ol>
@@ -651,6 +719,7 @@ function Notes({
 
 
 function DraftingSettings({ drafting, onChange }: { drafting: DraftingAgentSettings; onChange: (patch: Partial<DraftingAgentSettings>) => void }) {
+  const feedback = hasSettingsFeedback(usePrototypeVersion().version);
   return (
     <>
       <Card
@@ -663,8 +732,13 @@ function DraftingSettings({ drafting, onChange }: { drafting: DraftingAgentSetti
       <Card
         icon={<ListChecks className="h-4 w-4" strokeWidth={1.75} />}
         title="How I will work"
-        subtitle="Your instructions, one per line. The agent follows them on top of the settings above, and asks you when one conflicts with a payer's rules."
+        subtitle={
+          feedback
+            ? 'Your instructions, one per line. Under each one is how the agent reads it, so you can see it was understood before you save.'
+            : "Your instructions, one per line. The agent follows them on top of the settings above, and asks you when one conflicts with a payer's rules."
+        }
       >
+        {feedback && <PrecedenceNote controls="the grid above" />}
         <Notes
           notes={drafting.notes}
           onChange={(next) => onChange({ notes: next })}
@@ -673,7 +747,9 @@ function DraftingSettings({ drafting, onChange }: { drafting: DraftingAgentSetti
             'For MRI requests, attach the most recent X-ray report',
             'For therapy, list the visits already used this year in the request',
             'Send every Medicare draft to me for review',
+            ...(feedback ? ['Always include imaging reports for Cigna'] : []),
           ]}
+          reading={feedback ? (note) => <DraftingNoteReading note={note} drafting={drafting} onChange={onChange} /> : undefined}
         />
       </Card>
     </>
@@ -685,12 +761,15 @@ function ResponseSettings({
   payers,
   onOpenPortals,
   onChange,
+  advice,
 }: {
   response: ResponseAgentSettings;
   /** The timing table's rows: the usual payers, and any a portal the clinic added reaches. */
   payers: string[];
   onOpenPortals: () => void;
   onChange: (patch: Partial<ResponseAgentSettings>) => void;
+  /** Agent 6.1: the clinic's rules per payer and a way to them, so timing and rules can be read together. */
+  advice?: { rules: Record<string, string[]>; onOpenRules: () => void };
 }) {
   const toggleChannel = (channel: SourceChannel) =>
     onChange({
@@ -775,14 +854,20 @@ function ResponseSettings({
           </>
         }
       >
-        <TimingTable response={response} payers={payers} onChange={onChange} />
+        <TimingTable response={response} payers={payers} onChange={onChange} advice={advice} />
       </Card>
       <Card
         icon={<ListChecks className="h-4 w-4" strokeWidth={1.75} />}
         title="How I will work"
-        subtitle="Your instructions, one per line. The agent follows them on top of the settings above, and asks you when one conflicts with a payer's rules."
+        subtitle={
+          advice
+            ? 'Your instructions, one per line. Under each one is how the agent reads it, so you can see it was understood before you save.'
+            : "Your instructions, one per line. The agent follows them on top of the settings above, and asks you when one conflicts with a payer's rules."
+        }
       >
+        {advice && <PrecedenceNote controls="the timing table above" />}
         <Notes
+          reading={advice ? (note) => <ResponseNoteReading note={note} response={response} payers={payers} onChange={onChange} /> : undefined}
           notes={response.notes}
           onChange={(next) => onChange({ notes: next })}
           placeholder="For example: Send every denial to Emma Smith before drafting an appeal"
@@ -870,7 +955,7 @@ function AgentRow({
 export default function AgentSettingsPage() {
   const { state, actions } = useAgent();
   const { version } = usePrototypeVersion();
-  const single = isAgent7(version);
+  const single = hasOneAgent(version);
   const rows = single ? ONE_AGENT_ROWS : AGENT_ROWS;
   const [tab, setTab] = useState<Tab>(() => tabFor(state.setupModal.step, state.setupModal.agent));
   const [draft, setDraft] = useState<AgentTeam>(state.setup.agents);
@@ -994,6 +1079,7 @@ export default function AgentSettingsPage() {
                 payers={settingsPayers(state.setup.customPortals)}
                 onOpenPortals={() => setTab('portals')}
                 onChange={setResponse}
+                advice={hasSettingsFeedback(version) ? { rules: state.setup.payerRules, onOpenRules: () => setTab('rules') } : undefined}
               />
             )}
             {!selectedAgent && (

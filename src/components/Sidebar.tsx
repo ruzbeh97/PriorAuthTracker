@@ -239,9 +239,10 @@ function PrototypeVersionPicker() {
     setVersion(next);
     setOpen(false);
   };
-  // A version inside a group is named by the group's short name and its own name: "AFD Agent 3".
+  // The button names a version the way the picker lists it.
   const group = VERSION_GROUPS.find((entry) => entry.versions.some((item) => item.id === version));
-  const label = group?.versions.find((item) => item.id === version)?.label ?? version;
+  const label =
+    UNGROUPED_VERSIONS.find((item) => item.id === version)?.label ?? group?.versions.find((item) => item.id === version)?.label ?? version;
 
   useEffect(() => {
     if (!open) return;
@@ -262,7 +263,6 @@ function PrototypeVersionPicker() {
           onClick={() => setOpen(true)}
           className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-lg border border-black/15 bg-white px-2 text-[12px] text-shell-fg transition-colors hover:bg-black/5"
         >
-          {!group && <span className="text-shell-fg-subtle">Version</span>}
           <span className="truncate font-medium">{label}</span>
           <ChevronUp className="ml-auto h-3.5 w-3.5 shrink-0 text-shell-fg-subtle" strokeWidth={1.75} />
         </button>
@@ -292,7 +292,7 @@ function PrototypeVersionPicker() {
             </div>
             <div role="radiogroup" aria-label="Prototype version" className="flex flex-col gap-0.5">
               {UNGROUPED_VERSIONS.map((entry) => (
-                <VersionOption key={entry} label={entry} selected={entry === version} onSelect={() => pick(entry)} />
+                <VersionOption key={entry.id} label={entry.label} selected={entry.id === version} onSelect={() => pick(entry.id)} />
               ))}
               {VERSION_GROUPS.map((group) => {
                 const expanded = openGroups.includes(group.name);

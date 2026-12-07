@@ -164,6 +164,28 @@ function appealLetter(record: AuthRecord, agentCase: AgentCase, label: string, a
   };
 }
 
+/** The key a rewritten line of a drafted document is stored under. */
+export function draftLineKey(docId: string, section: number, line: number): string {
+  return `${docId}|${section}|${line}`;
+}
+
+/** A drafted document with the authorizer's rewritten lines in place of the agent's. */
+function withEdits(doc: PacketDocument, edits: Record<string, string> | undefined): PacketDocument {
+  if (!edits || doc.preview.kind !== 'letter') return doc;
+  const prefix = `${doc.id}|`;
+  if (!Object.keys(edits).some((key) => key.startsWith(prefix))) return doc;
+  return {
+    ...doc,
+    preview: {
+      ...doc.preview,
+      sections: doc.preview.sections.map((section, sectionIndex) => ({
+        ...section,
+        lines: section.lines.map((line, lineIndex) => edits[draftLineKey(doc.id, sectionIndex, lineIndex)] ?? line),
+      })),
+    },
+  };
+}
+
 function genericDoc(record: AuthRecord, label: string): PacketDocument {
   const today = daysFromToday(0);
   return {
@@ -311,10 +333,10 @@ export function caseDocumentsFor(
     const added = label === agentCase.packetAdded;
     const supports = supportsFor(label, criteria);
     if (/request form$|precertification form$/i.test(label)) {
-      return { ...requestForm(record, agentCase, profile, label, criteria, author), drafted: true, added, supports };
+      return { ...withEdits(requestForm(record, agentCase, profile, label, criteria, author), agentCase.draftEdits), drafted: true, added, supports };
     }
     if (/appeal letter/i.test(label)) {
-      return { ...appealLetter(record, agentCase, label, author), drafted: true, added, supports };
+      return { ...withEdits(appealLetter(record, agentCase, label, author), agentCase.draftEdits), drafted: true, added, supports };
     }
     const match = chartMatch(label, chart, used);
     if (match) used.add(match.id);

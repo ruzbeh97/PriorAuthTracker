@@ -18,7 +18,7 @@ import {
 } from '../agent/AgentCasePanel';
 import { phaseStart, runLength } from '../agent/portalRun';
 import { useDraftAuthor, useVoice } from '../agent/voice';
-import { hasExtensionsDue, hasPlainWording, hasSplitWorkspace, usePrototypeVersion } from '../prototypeVersion';
+import { hasBrowserOnDemand, hasExtensionsDue, hasPlainWording, hasSplitWorkspace, usePrototypeVersion } from '../prototypeVersion';
 import { caseSummary, formatClock, stageChip } from '../agent/scripts';
 import type { AgentCase, AgentRun, Criterion } from '../agent/types';
 import { AgentChip, AgentMark } from '../agent/ui';
@@ -445,6 +445,11 @@ export default function AgentCasePage({
   const [replay, setReplay] = useState<ReplayRequest | null>(null);
   const recordings = agentCase?.recordings ?? [];
   const live = agentCase?.stage === 'submitting';
+  // Agent 6.1 keeps the browser pane closed until the agent is in a portal, or has stopped in one. Before
+  // that it would only show a sign-in page. Null follows the agent; a choice by the authorizer is kept.
+  const onDemand = hasBrowserOnDemand(protoVersion);
+  const [browserOpen, setBrowserOpen] = useState<boolean | null>(null);
+  const showBrowser = !onDemand || (browserOpen ?? (live || agentCase?.stage === 'blocked'));
 
   // A new portal session opens the browser, so the authorizer sees the agent start working.
   const runId = agentCase?.run?.id ?? null;
@@ -453,6 +458,7 @@ export default function AgentCasePage({
     setSeenRunId(runId);
     if (runId) {
       setView('browser');
+      setBrowserOpen(true);
       setReplay(null);
     }
   }
@@ -472,9 +478,15 @@ export default function AgentCasePage({
     setView('documents');
   };
 
+  const watchLive = () => {
+    setView('browser');
+    setBrowserOpen(true);
+  };
+
   const replayRun = (run: AgentRun, at: number) => {
     setReplay({ runId: run.id, at, nonce: nextReplayNonce() });
     setView('browser');
+    setBrowserOpen(true);
   };
 
   const showEvidence = (criterion: Criterion) => {
@@ -650,7 +662,7 @@ export default function AgentCasePage({
               decision={
                 renderDecision ? (
                   renderDecision(agentCase, record, {
-                    onWatchLive: () => setView('browser'),
+                    onWatchLive: watchLive,
                     onReplay: replayRun,
                     onOpenFiles: () => setTab('files'),
                     onEvidence: showEvidence,
@@ -659,7 +671,7 @@ export default function AgentCasePage({
                   <DecisionCard
                     agentCase={agentCase}
                     record={record}
-                    onWatchLive={() => setView('browser')}
+                    onWatchLive={watchLive}
                     onReplay={replayRun}
                     onOpenFiles={() => setTab('files')}
                     onEvidence={showEvidence}
@@ -771,18 +783,50 @@ export default function AgentCasePage({
         <section className="@container/ws flex min-w-0 flex-1 flex-col">
           {agentCase && split ? (
             <div className="flex min-h-0 flex-1 flex-col @[720px]/ws:flex-row">
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col border-b border-outline @[720px]/ws:border-b-0 @[720px]/ws:border-r">
-                <p className="flex h-9 shrink-0 items-center border-b border-outline px-4 text-sm font-medium text-text-primary">Documents</p>
+              <div
+                className={`flex min-h-0 min-w-0 flex-1 flex-col ${showBrowser ? 'border-b border-outline @[720px]/ws:border-b-0 @[720px]/ws:border-r' : ''}`}
+              >
+                <div className="flex h-9 shrink-0 items-center gap-2 border-b border-outline px-4 text-sm font-medium text-text-primary">
+                  <span className="flex-1">Documents</span>
+                  {!showBrowser &&
+                    (recordings.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setBrowserOpen(true)}
+                        className="inline-flex h-7 items-center gap-1.5 rounded-full border border-black/15 bg-white px-3 text-[13px] font-medium text-text-primary transition-colors hover:bg-black/5"
+                      >
+                        <MonitorPlay className="h-3.5 w-3.5" strokeWidth={2} />
+                        Agent's browser · {recordings.length} {recordings.length === 1 ? 'recording' : 'recordings'}
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-normal text-text-secondary">
+                        <MonitorPlay className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        The agent's browser opens here when it is in the portal
+                      </span>
+                    ))}
+                </div>
                 {docsPane}
               </div>
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <p className="flex h-9 shrink-0 items-center gap-1.5 border-b border-outline px-4 text-sm font-medium text-text-primary">
-                  Agent's browser
-                  {live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#b3261e]" />}
-                  {!live && recordings.length > 0 && <span className="text-xs font-normal text-text-secondary">({recordings.length})</span>}
-                </p>
-                <AgentBrowser key={recordings.length} agentCase={agentCase} record={record} replay={replay} home />
-              </div>
+              {showBrowser && (
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                  <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-outline px-4 text-sm font-medium text-text-primary">
+                    Agent's browser
+                    {live && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#b3261e]" />}
+                    {!live && recordings.length > 0 && <span className="text-xs font-normal text-text-secondary">({recordings.length})</span>}
+                    {onDemand && !live && (
+                      <button
+                        type="button"
+                        onClick={() => setBrowserOpen(false)}
+                        className="ml-auto inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-text-primary"
+                      >
+                        <X className="h-3.5 w-3.5" strokeWidth={2} />
+                        Hide
+                      </button>
+                    )}
+                  </div>
+                  <AgentBrowser key={recordings.length} agentCase={agentCase} record={record} replay={replay} home />
+                </div>
+              )}
             </div>
           ) : (
             <>

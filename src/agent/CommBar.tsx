@@ -5,6 +5,8 @@ import { unreadCount, useAgent } from './agentStore';
 import { CHANNELS, CLINIC, firstName, formatClock, formatWhen } from './scripts';
 import type { AgentRead, Channel, CommMessage } from './types';
 import { AgentMark, ChannelIcon, DecisionChip } from './ui';
+import { ReadFields } from '../agent61/Source';
+import { hasReadingCorrections, usePrototypeVersion } from '../prototypeVersion';
 
 const LIST_NAME: Record<Channel, string> = {
   email: 'email',
@@ -71,8 +73,10 @@ export function CommButton({ onOpen }: { onOpen?: () => void }) {
   );
 }
 
-function AgentReadCard({ read, recordId }: { read: AgentRead; recordId?: string }) {
+function AgentReadCard({ read, recordId, messageId }: { read: AgentRead; recordId?: string; messageId: string }) {
   const { actions } = useAgent();
+  // Agent 6.1: the reading can be corrected here, beside the original it was read from.
+  const correctable = hasReadingCorrections(usePrototypeVersion().version);
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-primary/20 bg-[#f6f7ff] p-3">
       <div className="flex items-center gap-2">
@@ -83,15 +87,25 @@ function AgentReadCard({ read, recordId }: { read: AgentRead; recordId?: string 
         </span>
       </div>
       <p className="text-[13px] leading-5 text-text-primary">{read.summary}</p>
-      {read.fields.length > 0 && (
-        <dl className="flex flex-col gap-1">
-          {read.fields.map((field) => (
-            <div key={field.label} className="flex gap-2 text-xs leading-4">
-              <dt className="w-[132px] shrink-0 text-text-secondary">{field.label}</dt>
-              <dd className="min-w-0 flex-1 font-medium text-text-primary">{field.value}</dd>
-            </div>
-          ))}
-        </dl>
+      {correctable ? (
+        <ReadFields
+          compact
+          fields={read.fields}
+          hide={['Decision']}
+          corrected={read.corrected}
+          onSave={(fields) => actions.correctReading({ messageId }, fields)}
+        />
+      ) : (
+        read.fields.length > 0 && (
+          <dl className="flex flex-col gap-1">
+            {read.fields.map((field) => (
+              <div key={field.label} className="flex gap-2 text-xs leading-4">
+                <dt className="w-[132px] shrink-0 text-text-secondary">{field.label}</dt>
+                <dd className="min-w-0 flex-1 font-medium text-text-primary">{field.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )
       )}
       {recordId && (
         <div>
@@ -211,7 +225,7 @@ function MessageDetail({ message }: { message: CommMessage }) {
           </p>
         </div>
 
-        {on && message.agentRead && <AgentReadCard read={message.agentRead} recordId={message.recordId} />}
+        {on && message.agentRead && <AgentReadCard read={message.agentRead} recordId={message.recordId} messageId={message.id} />}
 
         {message.channel === 'voicemail' && <VoicemailPlayer durationSec={message.durationSec ?? 0} />}
 

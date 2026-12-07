@@ -31,6 +31,7 @@ import type {
   AgentLevel,
   AgentRun,
   AgentNote,
+  AgentRead,
   AgentSetup,
   CustomDocument,
   CustomPortal,
@@ -46,6 +47,7 @@ import type {
   ExtensionRequest,
   PortalIssue,
   QuestionIssue,
+  RecordPatch,
   RecordUpdate,
   SourceChannel,
 } from './types';
@@ -305,6 +307,15 @@ export type AgentAction =
   | { type: 'case/confirm-update'; recordId: string; now: string; uid: string }
   | { type: 'case/payer-reply'; recordId: string; level: AgentLevel; now: string; uid: string }
   | { type: 'case/send-back'; recordId: string; note: string; now: string; uid: string }
+  | { type: 'case/edit-draft'; recordId: string; edits: Record<string, string>; now: string; uid: string }
+  | {
+      type: 'read/correct';
+      recordId?: string;
+      messageId?: string;
+      fields: Array<{ label: string; value: string }>;
+      now: string;
+      uid: string;
+    }
   | { type: 'case/chat'; recordId: string; text: string; files: UploadedFile[]; now: string; uid: string }
   | {
       type: 'case/tick';
@@ -969,6 +980,96 @@ function receiveReply(state: AgentState, current: AgentCase, now: string, uid: s
   });
 }
 
+/** The tracker fields a corrected reading changes: the authorization number, its dates, and the visits approved. */
+function patchFromReading(fields: Array<{ label: string; value: string }>): RecordPatch {
+  const patch: RecordPatch = {};
+  for (const { label, value } of fields) {
+    const clean = value.trim();
+    if (/^authorization number$/i.test(label)) patch.authNumber = clean;
+    else if (/^valid$/i.test(label)) {
+      const [start, end] = clean.split(/\s+(?:to|through)\s+/i);
+      if (start) patch.startDate = start.trim();
+      if (end) patch.endDate = end.trim();
+    } else if (/^valid through$/i.test(label)) patch.endDate = clean;
+    else if (/^visits approved in total$/i.test(label) && Number(clean) > 0) patch.visitsAuthorized = Number(clean);
+  }
+  return patch;
+}
+
+/**
+ * Agent 6.1: a person corrects what the agent read from a payer's answer. The message keeps the corrected
+ * reading, and the request that was built on it follows: an update still waiting to be confirmed is changed,
+ * and one already on the tracker is recorded again.
+ */
+function correctReading(
+  state: AgentState,
+  fields: Array<{ label: string; value: string }>,
+  now: string,
+  uid: string,
+  messageId?: string,
+  recordId?: string,
+): AgentState {
+  const current = recordId ? state.cases[recordId] : undefined;
+  const message = state.messages.find((entry) => entry.id === (messageId ?? current?.sourceId));
+  const before = message?.agentRead?.fields ?? [];
+  const changed = fields.filter((field) => field.value.trim() && before.find((entry) => entry.label === field.label)?.value !== field.value.trim());
+  if (changed.length === 0) return state;
+
+  let next = state;
+  if (message?.agentRead) {
+    const read: AgentRead = {
+      ...message.agentRead,
+      fields: before.map((entry) => {
+        const fixed = changed.find((field) => field.label === entry.label);
+        return fixed ? { ...entry, value: fixed.value.trim() } : entry;
+      }),
+      corrected: [...new Set([...(message.agentRead.corrected ?? []), ...changed.map((field) => field.label)])],
+    };
+    next = { ...next, messages: next.messages.map((entry) => (entry.id === message.id ? { ...entry, agentRead: read } : entry)) };
+  }
+
+  // The request the message was matched to, when the request is still standing on that message.
+  const held = current ?? (message?.recordId ? state.cases[message.recordId] : undefined);
+  if (!held || (message && held.sourceId !== message.id)) return next;
+
+  const patch = patchFromReading(changed);
+  const reason = changed.find((field) => /^reason$/i.test(field.label))?.value.trim();
+  const said = event(
+    uid,
+    'corrected',
+    now,
+    `You corrected what the agent read: ${changed.map((field) => `${field.label.toLowerCase()} is ${field.value.trim()}`).join(', ')}`,
+    { byUser: true, sourceId: message?.id },
+  );
+  const proposed =
+    held.proposed && Object.keys(patch).length > 0
+      ? {
+          patch: { ...held.proposed.patch, ...patch },
+          note:
+            patch.authNumber && held.proposed.patch.authNumber
+              ? held.proposed.note.split(held.proposed.patch.authNumber).join(patch.authNumber)
+              : held.proposed.note,
+        }
+      : held.proposed;
+  next = withCase(next, {
+    ...held,
+    denialReason: reason && held.stage === 'denied' ? reason : held.denialReason,
+    proposed,
+    events: [...held.events, said],
+  });
+  // Already on the tracker: the record is corrected too, with a note that says a person did it.
+  if ((held.stage === 'approved' || held.stage === 'monitoring') && Object.keys(patch).length > 0) {
+    next = pushUpdate(next, {
+      id: `agent-${uid}-corrected`,
+      recordId: held.recordId,
+      patch,
+      note: `Corrected by the authorizer after checking the payer's ${message ? sourceLabel(message.channel) : 'portal status'}.`,
+      at: now,
+    });
+  }
+  return next;
+}
+
 export function agentReducer(state: AgentState, action: AgentAction): AgentState {
   switch (action.type) {
     case 'setup/patch':
@@ -1440,6 +1541,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
           ...current,
           stage: 'assembling',
           uploads,
+          draftEdits: undefined,
           revisionNote: adds ? text : undefined,
           nextEvent: instruction ? `Updated the draft: “${text}”` : undefined,
           pendingFiles: names.length ? names : undefined,
@@ -1463,6 +1565,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         stage: 'assembling',
         revisionNote: action.note,
         packetAdded: undefined,
+        draftEdits: undefined,
         updatedAt: action.now,
         events: [
           ...current.events,
@@ -1470,6 +1573,20 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
         ],
       });
     }
+
+    case 'case/edit-draft': {
+      const current = state.cases[action.recordId];
+      if (!current || current.stage !== 'draft_ready' || Object.keys(action.edits).length === 0) return state;
+      const what = current.round === 'appeal' ? 'appeal' : current.round === 'extension' ? 'extension request' : 'request';
+      return withCase(state, {
+        ...current,
+        draftEdits: { ...current.draftEdits, ...action.edits },
+        events: [...current.events, event(action.uid, 'edited', action.now, `You edited the ${what} the agent drafted`, { byUser: true })],
+      });
+    }
+
+    case 'read/correct':
+      return correctReading(state, action.fields, action.now, action.uid, action.messageId, action.recordId);
 
     case 'case/tick': {
       const current = state.cases[action.recordId];
@@ -1824,6 +1941,10 @@ export interface AgentActions {
   submitNotCollected: (recordId: string) => void;
   askProvider: (recordId: string) => void;
   sendBack: (recordId: string, note: string) => void;
+  /** Agent 6.1: saves lines the authorizer rewrote in a document the agent drafted. */
+  editDraft: (recordId: string, edits: Record<string, string>) => void;
+  /** Agent 6.1: corrects what the agent read from a payer's answer, named by its message or by the request it is on. */
+  correctReading: (target: { messageId?: string; recordId?: string }, fields: Array<{ label: string; value: string }>) => void;
   /** A message typed to the agent, with any files attached to it. */
   sendChat: (recordId: string, text: string, files: UploadedFile[]) => void;
   completeTask: (recordId: string) => void;

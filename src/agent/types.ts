@@ -13,6 +13,8 @@ export interface AgentRead {
   decision: Decision;
   summary: string;
   fields: Array<{ label: string; value: string }>;
+  /** Agent 6.1: labels of the fields a person corrected, so the reading says which parts are theirs. */
+  corrected?: string[];
 }
 
 export interface CommMessage {
@@ -253,6 +255,11 @@ export interface AgentCase {
   extension?: ExtensionRequest;
   /** Why the approval needs an extension, from the tracker record. Set only alongside the `extension_due` stage. */
   extensionDue?: string;
+  /**
+   * Agent 6.1: lines the authorizer rewrote in a document the agent drafted, keyed by document id, section and
+   * line. They replace the agent's wording wherever the draft is shown, and are dropped when it is redrafted.
+   */
+  draftEdits?: Record<string, string>;
   /** Set when the authorizer has dealt with something the agent flagged at this stage. */
   handled?: HandledFlag;
   /** A task routed on the authorizer's say-so, alongside the agent's own `task`. */

@@ -10,10 +10,10 @@
 // stored at this address belongs to something else and is left alone.
 const OWNED_PREFIXES = ['prior-auth:', 'patient-chart:', 'charge-capture-'];
 
-// The version picked in the prototype's version menu is kept, so a refresh restarts the
-// version on screen and not the default one. The second key is the copy the chart package
-// reads. Both are set in prototypeVersion.tsx.
-const KEPT_KEYS = ['prior-auth:prototype-version-selected', 'prior-auth:prototype-version'];
+// The version picked in the prototype's version menu is kept for the tab in session storage, so a
+// refresh restarts the version on screen. This key is the copy the chart package reads. Both are
+// set in prototypeVersion.tsx.
+const KEPT_KEYS = ['prior-auth:prototype-version'];
 
 function clearStoredWork() {
   try {
