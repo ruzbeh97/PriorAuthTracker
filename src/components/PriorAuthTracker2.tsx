@@ -1629,7 +1629,39 @@ export default function PriorAuthTracker2({
           onViewChange={setQueueView}
           onOpenRequest={setSelectedRecordId}
           onOpenTable={() => setDashboardView({ kind: 'table' })}
+          selectedIds={selectedIds}
+          onToggleSelect={handleToggleSelect}
+          onSelectMany={handleSelectMany}
+          renderAssignee={(record) => (
+            <AssigneeCell
+              record={record}
+              isOpen={assigneeDropdownId === record.id}
+              onToggle={() => setAssigneeDropdownId((prev) => (prev === record.id ? null : record.id))}
+              onAssign={(names) => handleAssignRecord(record.id, names)}
+              onClose={() => setAssigneeDropdownId(null)}
+            />
+          )}
         />
+        <BulkActions
+          selectedCount={selectedIds.size}
+          onClear={handleClearSelection}
+          onAssignOwner={handleBulkAssignOwner}
+          onChangeState={handleBulkChangeState}
+          onAddTags={handleBulkAddTags}
+          onAddNote={handleBulkAddNote}
+          onArchive={handleBulkArchive}
+          onDelete={handleBulkDelete}
+          owners={allOwners}
+          allTags={allTags}
+        />
+        {assignmentPrompt && (
+          <AssignmentMessageModal
+            assigneeNames={assignmentPrompt.addedNames}
+            patientName={assignmentPrompt.record.patient.name}
+            onSubmit={handleAssignmentMessage}
+            onClose={() => setAssignmentPrompt(null)}
+          />
+        )}
       </main>
     );
   }

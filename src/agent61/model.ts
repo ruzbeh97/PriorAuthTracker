@@ -19,16 +19,18 @@ export type StepId = 'needs' | 'build' | 'ready' | 'stopped' | 'payer' | 'back' 
 
 /** What the home is showing. Kept by the tracker, so coming back from a request's page lands in the same place. */
 export interface QueueView {
-  /** The dashboard is the overview. The queue is the list with a request open beside it. */
+  /** The dashboard is the overview. The queue is where the requests are worked. */
   screen: 'dashboard' | 'queue';
+  /** The queue as a table whose rows open in place, or as a list with the request open beside it. */
+  layout: 'list' | 'split';
   step: StepId;
-  /** The request open beside the queue. With none chosen, the first one listed is shown. */
+  /** The request open in the queue. In the split view, with none chosen, the first one listed is shown. */
   open: string | null;
   /** A part of the queue's list to bring into view on arriving. */
   reveal?: 'notices';
 }
 
-export const INITIAL_QUEUE_VIEW: QueueView = { screen: 'dashboard', step: 'needs', open: null };
+export const INITIAL_QUEUE_VIEW: QueueView = { screen: 'dashboard', layout: 'list', step: 'needs', open: null };
 
 export interface Entry extends Item {
   /** The step of the pipeline the request is on. */
