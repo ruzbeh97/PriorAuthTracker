@@ -1,3 +1,4 @@
+import { connectionsBreakIn } from './connections';
 import type { AuthRecord } from '../types';
 import { memberIdFor } from '../cart/clinical';
 import { stateSinceFor } from '../utils';
@@ -85,7 +86,7 @@ export const INBOXES_STEP = AGENTS_STEP + 1;
 export const BROKEN_CONNECTIONS = ['evicore', 'fax'];
 
 export function connectionBroken(setup: AgentSetup, id: string): boolean {
-  return BROKEN_CONNECTIONS.includes(id) && !setup.reconnected.includes(id);
+  return BROKEN_CONNECTIONS.includes(id) && !setup.reconnected.includes(id) && connectionsBreakIn() === 0;
 }
 
 /** Where the payer response agent can watch, in the order the settings list them. */

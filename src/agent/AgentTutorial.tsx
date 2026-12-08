@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpRight, Check, MousePointerClick } from 'lucide-react';
 import { bringIntoView, outOfSight } from '../afd/scroll';
-import { hasAgentDashboard, hasAgentToday, hasAgentsHome, hasOneAgent, isRedesign, usePrototypeVersion } from '../prototypeVersion';
+import { hasAgentDashboard, hasAgentToday, hasAgentsHome, hasOneAgent, hasSplitDashboard, isRedesign, usePrototypeVersion } from '../prototypeVersion';
 import { useAgent, type AgentActions } from './agentStore';
 import { TOUR_RECORD, firstName, portalById } from './scripts';
 import type { AgentState } from './types';
@@ -615,7 +615,7 @@ function redesignCoach(
 }
 
 /** On the Agent 3 dashboard the queue is a panel to read, and in the table it is a filter to click. */
-function tourCoach(state: AgentState, actions: AgentActions, home: TourHome, redesign: boolean, oneName?: string): Coach | null {
+function tourCoach(state: AgentState, actions: AgentActions, home: TourHome, redesign: boolean, oneName?: string, split?: boolean): Coach | null {
   const { step } = state.tutorial;
   const demo = state.cases[DEMO_RECORD];
   if (!demo || step < FIRST_TOUR_STEP || step >= LAST_STEP) return null;
@@ -647,6 +647,17 @@ function tourCoach(state: AgentState, actions: AgentActions, home: TourHome, red
 
   switch (step) {
     case 2:
+      if (dashboard && oneName && split) {
+        return {
+          label,
+          title: 'One agent, and two sides to your day',
+          body: `The ${oneName} takes every request from the signed order to the payer's answer. On the left are the requests already sent, and on the right the new ones to send. Each side lists what waits on you first.`,
+          target: tour('agent-card-needs-you'),
+          placement: 'bottom',
+          dim: true,
+          next,
+        };
+      }
       if (dashboard && oneName) {
         return {
           label,
@@ -1021,7 +1032,7 @@ export default function AgentTutorial() {
   }
 
   const coach =
-    step === 1 ? (setupModal.open ? setupCoach(state, redesign) : null) : tourCoach(state, actions, home, redesign, oneName);
+    step === 1 ? (setupModal.open ? setupCoach(state, redesign) : null) : tourCoach(state, actions, home, redesign, oneName, hasSplitDashboard(version));
   if (!coach) return null;
 
   return createPortal(

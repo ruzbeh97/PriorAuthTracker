@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, CircleAlert, Clock, Columns2, History, Plus, Rows3, Search, X, type LucideIcon } from 'lucide-react';
 import { useAgent } from '../agent/agentStore';
+import { connectionsBreakIn } from '../agent/connections';
 import { LEVEL_STEP, NEEDS_YOU_SUB, formatWhen, levelName } from '../agent/scripts';
 import { AgentChip } from '../agent/ui';
 import { AUTH_AGENT_NAME, useVoice } from '../agent/voice';
@@ -15,6 +16,8 @@ import { Mark } from '../agent7/parts';
 import { OPEN_CREATE_AUTH_EVENT } from '../components/CreateAuthDrawer';
 import type { AuthRecord } from '../types';
 import { INITIAL_QUEUE_VIEW, STEPS, entriesFor, headlineOf, nextAfter, stepForStages, stepInfo, useQueue, type Entry, type Queue, type QueueView, type StepId } from './model';
+import { hasSplitDashboard, usePrototypeVersion } from '../prototypeVersion';
+import SplitOverview from '../agent62/SplitOverview';
 import Overview from './Overview';
 import { Who, WhoName } from './parts';
 import RequestPane from './RequestPane';
@@ -436,6 +439,31 @@ const NARROW = {
   status: { cell: '@max-[800px]:w-px @max-[800px]:border-l-0 @max-[800px]:p-0', content: 'block @max-[800px]:hidden' },
 };
 
+/** The colour of a status in Agent 6.2's table, by what the status means. These are the dashboard's colours, as text. */
+const STATUS_TEXT: Record<ReturnType<typeof chipOf>['tone'], string> = {
+  primary: 'text-fg-accent',
+  danger: 'text-ds-danger',
+  working: 'text-ds-info-fg',
+  waiting: 'text-ds-warning-fg',
+  success: 'text-ds-success-fg',
+  neutral: 'text-fg-secondary',
+};
+
+/**
+ * Agent 6.2's patient cell. Agent 6.1 sets the name and a status like "Extension due" in the same blue, so
+ * the two read as one. Here the name is plain dark text, so the only colour in the cell is the status, and
+ * the colour says what the status means.
+ */
+function TintedPatientCell({ entry }: { entry: Entry }) {
+  const chip = chipOf(entry);
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="truncate text-[13px] leading-[18px] text-fg-primary">{entry.record.patient.name}</span>
+      <span className={`truncate text-xs font-medium leading-4 ${STATUS_TEXT[chip.tone]}`}>{chip.label}</span>
+    </span>
+  );
+}
+
 function TableRow({
   entry,
   open,
@@ -449,6 +477,8 @@ function TableRow({
   onToggle: (id: string) => void;
   children: ReactNode;
 }) {
+  // Agent 6.2 tells the name and the status apart the way its dashboard does.
+  const tinted = hasSplitDashboard(usePrototypeVersion().version);
   const { record } = entry;
   const id = entry.id;
   const name = record.patient.name;
@@ -487,7 +517,7 @@ function TableRow({
           />
         </td>
         <td className="px-2">
-          <PatientCell row={entry} />
+          {tinted ? <TintedPatientCell entry={entry} /> : <PatientCell row={entry} />}
         </td>
         <td className="truncate px-2 text-primary">{record.payer.name}</td>
         <td className="px-2">
@@ -766,9 +796,20 @@ export default function QueueHome({
 }) {
   const { on, level, levels, actions } = useAgent();
   const say = useVoice();
-  const queue = useQueue(records);
+  // The eviCore sign-in and the fax inbox start out working, and fail once the prototype has been open a while.
+  const [clock, setClock] = useState(0);
+  useEffect(() => {
+    const wait = connectionsBreakIn();
+    if (wait === 0) return;
+    const timer = window.setTimeout(() => setClock((before) => before + 1), wait + 50);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const queue = useQueue(records, clock);
   const [logOpen, setLogOpen] = useState(false);
   const dashboard = view.screen === 'dashboard';
+  const { version } = usePrototypeVersion();
+  // Agent 6.2 keeps everything of 6.1's but the dashboard, which it splits into sent and new.
+  const Home = hasSplitDashboard(version) ? SplitOverview : Overview;
 
   /** Opens a request in the queue, on the view of the queue that lists it. */
   const openInQueue = (id: string) => {
@@ -863,7 +904,7 @@ export default function QueueHome({
           )}
 
           {dashboard ? (
-            <Overview
+            <Home
               queue={queue}
               onOpen={openInQueue}
               onStep={(step) => onViewChange({ ...view, screen: 'queue', step, open: null, reveal: undefined })}

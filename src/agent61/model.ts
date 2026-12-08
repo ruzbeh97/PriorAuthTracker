@@ -129,7 +129,7 @@ export interface Queue {
 }
 
 /** Every request the agent holds, read the way the dashboard and the queue list them. */
-export function useQueue(records: AuthRecord[]): Queue {
+export function useQueue(records: AuthRecord[], clock = 0): Queue {
   const { state, level } = useAgent();
   return useMemo(() => {
     const items = records.flatMap((record) => {
@@ -158,7 +158,9 @@ export function useQueue(records: AuthRecord[]): Queue {
       counts,
       cases,
     };
-  }, [records, state.cases, state.setup, state.messages, level]);
+    // The clock changes when the demo's connections break, which nothing in the store records.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, state.cases, state.setup, state.messages, level, clock]);
 }
 
 /** The entries one view of the queue lists, in order. */

@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { delayBrokenConnections } from './agent/connections';
 
 // "Agent" starts as a copy of P1: every check in the app is `=== 'P00'`, so it takes the P1 path.
 // "Agent 2" is a duplicate of Agent, so the two can change separately later.
@@ -18,6 +19,8 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 // become one queue, the request page shows the agent's browser only once there is something in it, a draft
 // can be approved where it is read, and the settings say back what the agent understood. It has one agent,
 // the Auth Agent, and opens on a short dashboard: what needs the authorizer, and how far the agent has got.
+// "AFD Agent 6.2" is a copy of Agent 6.1 with a different dashboard: it splits the day the way an authorizer
+// holds it in mind, with the requests already sent on one side and the new requests to send on the other.
 // The "Agent 7" versions are copies of Agent 6 with one agent instead of two and a far simpler home. Each is a
 // different answer to what that home is, so they can be compared side by side.
 export const PROTOTYPE_VERSIONS = [
@@ -36,6 +39,7 @@ export const PROTOTYPE_VERSIONS = [
   'AFD Agent 5',
   'AFD Agent 6',
   'AFD Agent 6.1',
+  'AFD Agent 6.2',
   'Agent 7',
   'Agent 7.1',
   'Agent 7.2',
@@ -74,6 +78,7 @@ export const DEFAULT_VERSION: PrototypeVersion = 'AFD Agent 6.1';
 export const UNGROUPED_VERSIONS: Array<{ id: PrototypeVersion; label: string }> = [
   { id: 'AFD Agent 6', label: 'Agent 6' },
   { id: 'AFD Agent 6.1', label: 'Agent 6.1' },
+  { id: 'AFD Agent 6.2', label: 'Agent 6.2' },
 ];
 
 const LABELS: Partial<Record<PrototypeVersion, string>> = {
@@ -125,11 +130,20 @@ export function isAgent7(version: PrototypeVersion): boolean {
 }
 
 /**
- * True for Agent 6.1: Agent 6 with the fixes its screen-by-screen review asked for. Wherever the two differ,
- * the difference hangs on one of the `has…` helpers below that reads this. Agent 6 stays as it was.
+ * True for Agent 6.1 and its copy, Agent 6.2: Agent 6 with the fixes its screen-by-screen review asked for.
+ * Wherever they differ from Agent 6, the difference hangs on one of the `has…` helpers below that reads this.
+ * Agent 6 stays as it was.
  */
 function isAgent61(version: PrototypeVersion): boolean {
-  return version === 'AFD Agent 6.1';
+  return version === 'AFD Agent 6.1' || version === 'AFD Agent 6.2';
+}
+
+/**
+ * Agent 6.2's dashboard has two sides: the requests already sent, with what stopped or came back first, and
+ * the new requests still to send. A request waiting on someone else sits on the side it belongs to.
+ */
+export function hasSplitDashboard(version: PrototypeVersion): boolean {
+  return version === 'AFD Agent 6.2';
 }
 
 /** Agent 6, and the versions that are copies of it: 6.1 and the Agent 7s. What Agent 6 added to Agent 3 hangs on this. */
@@ -314,6 +328,14 @@ export function agentsLookAhead(version: PrototypeVersion): boolean {
   return hasAgentToday(version) || isRedesign(version);
 }
 
+/** How long Agent 6.1 and 6.2 are open before their two demo connections fail and the warnings about them appear. */
+const CONNECTIONS_BREAK_AFTER = 5 * 60 * 1000;
+
+/** Agent 6.1 and 6.2 open with every connection working. Agent 6 and the Agent 7s keep theirs broken from the start. */
+function setConnectionDelay(version: PrototypeVersion): void {
+  delayBrokenConnections(isAgent61(version) ? CONNECTIONS_BREAK_AFTER : 0);
+}
+
 /** The edition the chart package should render for a tracker version. */
 function chartEditionFor(version: PrototypeVersion): 'P00' | 'P0' | 'P1' {
   if (version === 'P00' || version === 'P0' || version === 'P1') return version;
@@ -321,6 +343,12 @@ function chartEditionFor(version: PrototypeVersion): 'P00' | 'P0' | 'P1' {
 }
 
 function loadVersion(): PrototypeVersion {
+  const version = storedVersion();
+  setConnectionDelay(version);
+  return version;
+}
+
+function storedVersion(): PrototypeVersion {
   try {
     const selected = window.sessionStorage.getItem(SELECTED_KEY);
     if (PROTOTYPE_VERSIONS.includes(selected as PrototypeVersion)) return selected as PrototypeVersion;
@@ -340,6 +368,7 @@ export function PrototypeVersionProvider({ children }: { children: ReactNode }) 
   const [version, setVersionState] = useState<PrototypeVersion>(loadVersion);
 
   const setVersion = (next: PrototypeVersion) => {
+    setConnectionDelay(next);
     setVersionState(next);
     const chartEdition = chartEditionFor(next);
     try {

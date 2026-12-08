@@ -13,6 +13,7 @@ import Decide, { PRIMARY, QUIET, SECONDARY } from '../agent7/Decide';
 import { chipOf } from '../agent7/model';
 import { Mark } from '../agent7/parts';
 import { headlineOf, type Entry } from './model';
+import { hasSplitDashboard, usePrototypeVersion } from '../prototypeVersion';
 import { Who, WhoName } from './parts';
 import ReviewModal from './ReviewModal';
 import { PortalStatus, ReadFields, SourceExcerpt, type Field } from './Source';
@@ -745,6 +746,8 @@ const LINK = 'text-primary underline decoration-primary/40 underline-offset-2 ho
 function RowFooter({ entry, next, onNext, onOpenRequest }: { entry: Entry; next: Entry | null; onNext: () => void; onOpenRequest: () => void }) {
   const { state, actions, level } = useAgent();
   const say = useVoice();
+  // Agent 6.2 leaves the jump to the next decision off a request that needs nothing from the authorizer.
+  const quietStep = hasSplitDashboard(usePrototypeVersion().version);
   const [logOpen, setLogOpen] = useState(false);
   const { agentCase } = entry;
   const events = agentCase.events.filter(isLogEvent).reverse();
@@ -755,7 +758,7 @@ function RowFooter({ entry, next, onNext, onOpenRequest }: { entry: Entry; next:
         <h3 className="text-[13px] font-medium leading-[21px] text-fg-secondary">What to do next</h3>
         <p className="text-[13px] leading-[21px] text-[#5c5c5c]">{say(afterNext(nextStep(agentCase, state.setup, level, { plain: true })))}</p>
       </div>
-      {entry.section !== 'needs' && next && (
+      {entry.section !== 'needs' && next && !quietStep && (
         <button type="button" onClick={onNext} className={`${SECONDARY} self-start`}>
           Next that needs you: {next.agentCase.snapshot.patientName}
           <ArrowRight className="h-4 w-4" strokeWidth={2} />
@@ -829,6 +832,7 @@ export default function RequestPane({
   const { snapshot } = agentCase;
   const chip = chipOf(entry);
   const waiting = entry.section === 'needs';
+  const quietStep = hasSplitDashboard(usePrototypeVersion().version);
   const due =
     entry.due && entry.urgency && entry.urgency !== 'later' ? (
       <p className={`flex items-start gap-2 rounded-lg px-3 py-2 text-[13px] leading-5 ${DUE_TONE[entry.urgency]}`}>
@@ -914,7 +918,7 @@ export default function RequestPane({
 
           <Body entry={entry} />
 
-          {!waiting && next && (
+          {!waiting && next && !quietStep && (
             <button type="button" onClick={onNext} className={`${SECONDARY} self-start`}>
               Next that needs you: {next.agentCase.snapshot.patientName}
               <ArrowRight className="h-4 w-4" strokeWidth={2} />
