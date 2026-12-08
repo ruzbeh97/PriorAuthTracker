@@ -9,7 +9,7 @@ import { AUTH_AGENT_NAME, useVoice } from '../agent/voice';
 import { actorOf, draftName, isLogEvent, nextStep } from '../agent3/model';
 import { afterNext } from '../agent5/model';
 import { extensionRequestFor } from '../agent4/attention';
-import Decide, { PRIMARY, QUIET, SECONDARY } from '../agent7/Decide';
+import Decide, { PRIMARY as BIG_PRIMARY, QUIET as BIG_QUIET, SECONDARY as BIG_SECONDARY } from '../agent7/Decide';
 import { chipOf } from '../agent7/model';
 import { Mark } from '../agent7/parts';
 import { headlineOf, type Entry } from './model';
@@ -23,8 +23,14 @@ import { PortalStatus, ReadFields, SourceExcerpt, type Field } from './Source';
 // Opened in a row of the queue table it is laid out as Agent 6's rows are: where it stands on the left, and
 // the step to take on the right.
 
+const small = (classes: string) => classes.replace('h-9', 'h-8').replace('px-4', 'px-3').replace('text-sm', 'text-[13px]');
+const PRIMARY = small(BIG_PRIMARY);
+const SECONDARY = small(BIG_SECONDARY);
+const QUIET = small(BIG_QUIET);
+/** Agent 7's decision card is shared with older versions, which keep its larger buttons. */
+const SMALL_DECIDE = '[&_button.rounded-full]:h-8 [&_button.rounded-full]:px-3 [&_button.rounded-full]:text-[13px] [&_input]:h-8';
 const FIELD =
-  'h-9 min-w-0 rounded-lg border border-black/15 bg-white px-3 text-sm text-text-primary outline-none placeholder:text-text-secondary focus:border-primary';
+  'h-8 min-w-0 rounded-lg border border-black/15 bg-white px-3 text-sm text-text-primary outline-none placeholder:text-text-secondary focus:border-primary';
 const NOTE = 'text-[13px] leading-5 text-text-secondary';
 const LABEL = 'text-xs font-medium text-text-secondary';
 const BOX = 'flex flex-col gap-3 rounded-lg border border-outline bg-white p-3';
@@ -220,6 +226,15 @@ function Draft({ entry }: { entry: Entry }) {
         </div>
       ) : (
         <div className="flex flex-col gap-2">
+          <p className={NOTE}>
+            {level === 1
+              ? `On Assist you file this in ${portal.name} yourself, then mark it submitted so the agent can watch for the answer.`
+              : failing
+                ? `The sign-in to ${portal.name} is failing, so nothing can be sent until it is reconnected.`
+                : connected
+                  ? `Approving lets the agent file this in ${portal.name}. Nothing is sent until you approve.`
+                  : `${portal.name} is not connected, so the agent cannot submit this yet.`}
+          </p>
           {level === 1 && (
             <Buttons>
               <input
@@ -257,15 +272,6 @@ function Draft({ entry }: { entry: Entry }) {
               Ask for changes
             </button>
           </Buttons>
-          <p className={NOTE}>
-            {level === 1
-              ? `On Assist you file this in ${portal.name} yourself, then mark it submitted so the agent can watch for the answer.`
-              : failing
-                ? `The sign-in to ${portal.name} is failing, so nothing can be sent until it is reconnected.`
-                : connected
-                  ? `Approving lets the agent file this in ${portal.name}. Nothing is sent until you approve.`
-                  : `${portal.name} is not connected, so the agent cannot submit this yet.`}
-          </p>
         </div>
       )}
       {reviewing && <ReviewModal agentCase={agentCase} record={record} focus={reviewing.focus} onClose={() => setReviewing(null)} />}
@@ -730,7 +736,7 @@ function Body({ entry }: { entry: Entry }) {
     case 'draft':
       return <Draft key={agentCase.recordId} entry={entry} />;
     case 'stopped':
-      if (!agentCase.issue) return <Columns actions={<Decide item={entry} />} />;
+      if (!agentCase.issue) return <Columns actions={<div className={SMALL_DECIDE}><Decide item={entry} /></div>} />;
       return agentCase.issue.kind === 'clinical_question' ? (
         <Question key={agentCase.recordId} agentCase={agentCase} issue={agentCase.issue} />
       ) : (
@@ -745,7 +751,7 @@ function Body({ entry }: { entry: Entry }) {
     case 'patient':
       return <PatientText key={`${agentCase.recordId}-${agentCase.patientNotice}`} agentCase={agentCase} />;
     default:
-      return <Columns actions={<Decide item={entry} />} />;
+      return <Columns actions={<div className={SMALL_DECIDE}><Decide item={entry} /></div>} />;
   }
 }
 

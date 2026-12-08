@@ -72,11 +72,12 @@ export function Button({ kind = 'neutral', size = 's', icon, className = '', chi
 }
 
 /** A text button that sits in a sentence or a row of quiet actions. */
+/** The hover line is drawn under the whole link, since an underline would break at an icon inside it. */
 export function LinkButton({ className = '', children, type = 'button', ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
       type={type}
-      className={`ds-label-s -mx-1 inline-flex min-h-6 items-center gap-1 rounded px-1 text-fg-accent hover:underline ${className}`}
+      className={`ds-label-s relative -mx-1 inline-flex min-h-6 items-center gap-1 rounded px-1 text-fg-accent after:pointer-events-none after:absolute after:inset-x-1 after:bottom-[3px] after:h-px after:bg-current after:opacity-0 hover:after:opacity-100 ${className}`}
       {...rest}
     >
       {children}

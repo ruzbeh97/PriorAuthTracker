@@ -52,11 +52,11 @@ export interface SideData {
 }
 
 /** A group's first few requests. The tour follows one request, so while it runs that one is always among them. */
-export function firstFew(entries: Entry[], keep: string | null): Entry[] {
-  const first = entries.slice(0, SHOWN);
+export function firstFew(entries: Entry[], keep: string | null, limit = SHOWN): Entry[] {
+  const first = entries.slice(0, limit);
   const kept = keep ? entries.find((entry) => entry.id === keep) : undefined;
   if (!kept || first.includes(kept)) return first;
-  return [...first.slice(0, SHOWN - 1), kept];
+  return [...first.slice(0, limit - 1), kept];
 }
 
 /** Requests with someone else, the ones with a close date first. */
@@ -107,6 +107,8 @@ export function useSides(queue: Queue): Record<Side, SideData> {
             sub: 'A provider or the patient has the next step',
             tone: 'others',
             entries: on('sent', waiting),
+            // The queue keeps a sent request that waits on a provider or the patient with the payer's.
+            step: 'payer',
           },
         ],
         quiet: [

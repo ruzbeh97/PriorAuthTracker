@@ -119,6 +119,8 @@ function GroupBlock({ group, keep, onOpen, onStep }: { group: Group; keep: strin
 export interface Part {
   id: string;
   label: string;
+  /** The glyph of the card the part opens, drawn as that card draws it, in place of the swatch. */
+  icon?: { name: string; badge: string };
   hint: string;
   tone: Tone;
   count: number;
@@ -129,7 +131,7 @@ export interface Part {
  * The side at a glance, as the system's charts draw one: a bar cut in proportion to its parts, and under it
  * a legend whose swatches match the bar. Each legend item carries its count and is a button.
  */
-export function Breakdown({ title, parts }: { title: string; parts: Part[] }) {
+export function Breakdown({ title, parts, selected }: { title: string; parts: Part[]; /** The part the side is showing first, when one is. */ selected?: string | null }) {
   const total = parts.reduce((sum, part) => sum + part.count, 0);
   return (
     <div className="flex flex-col gap-3">
@@ -148,10 +150,21 @@ export function Breakdown({ title, parts }: { title: string; parts: Part[] }) {
               onClick={part.go}
               disabled={part.count === 0}
               title={part.hint}
-              className="flex h-full w-full flex-col rounded-lg border border-ds-line bg-ds-base px-3 py-2 text-left enabled:hover:bg-ds-hover enabled:active:bg-ds-press disabled:bg-ds-1"
+              aria-pressed={selected === undefined ? undefined : selected === part.id}
+              className={`flex h-full w-full flex-col rounded-lg border px-3 py-2 text-left disabled:bg-ds-1 ${
+                selected === part.id
+                  ? 'border-ds-accent bg-ds-accent-10 shadow-[inset_0_0_0_1px_var(--color-ds-accent)]'
+                  : 'border-ds-line bg-ds-base enabled:hover:bg-ds-hover enabled:active:bg-ds-press'
+              }`}
             >
               <span className="flex items-center gap-1.5">
-                <span aria-hidden="true" className={`h-[9px] w-[9px] shrink-0 rounded-sm ${TONE[part.tone].fill}`} />
+                {part.icon ? (
+                  <span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${part.icon.badge}`}>
+                    <Icon name={part.icon.name} size={16} />
+                  </span>
+                ) : (
+                  <span aria-hidden="true" className={`h-[9px] w-[9px] shrink-0 rounded-sm ${TONE[part.tone].fill}`} />
+                )}
                 <span className={`ds-num-s ${part.count === 0 ? 'text-fg-tertiary' : 'text-fg-primary'}`}>{part.count}</span>
               </span>
               <span className="ds-label-s text-fg-secondary">{part.label}</span>

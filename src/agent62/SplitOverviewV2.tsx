@@ -1,12 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useAgent } from '../agent/agentStore';
 import { TOUR_RECORD } from '../agent/scripts';
 import { AUTH_AGENT_NAME, useVoice } from '../agent/voice';
 import { Alert, Button, Icon, LinkButton } from '../afd/ui';
-import { AGENT_COLOR, formatMinutes, plural } from '../agent5/model';
+import { AGENT_COLOR, plural } from '../agent5/model';
 import { Emblem } from '../agent5/parts';
 import { Mark } from '../agent7/parts';
-import { dayWorkOf, type Entry, type Queue, type StepId } from '../agent61/model';
+import { type Entry, type Queue, type StepId } from '../agent61/model';
 import { RequestAction } from '../agent61/RequestPane';
 import { Breakdown, RequestRow, type Part } from './SplitOverview';
 import { firstFew, useSides, type Group, type Side, type SideData } from './sides';
@@ -89,9 +89,23 @@ function withPin(group: Group, pin: Pin | null): Entry[] {
 }
 
 /** One part of a side as its own card. Raised when the authorizer has the next step, flat when someone else does. */
+/**
+ * The tile behind a card's glyph, in the colour the breakdown bar gives the card's part: red for stopped,
+ * blue for what waits on the authorizer, amber for what waits on others. The breakdown's tiles draw the
+ * same one, so the bar, the tile and the card read as one thing.
+ */
+const BADGE: Record<Group['tone'], string> = {
+  alert: 'bg-ds-danger-bg text-ds-danger',
+  you: 'bg-ds-accent-10 text-fg-accent',
+  others: 'bg-ds-warning-bg text-ds-warning-fg',
+};
+
+/** How many requests a card lists when its part is chosen at the top of the side. */
+const FOCUS_SHOWN = 15;
+
 function PartCard({
   group,
-  side,
+  focused,
   keep,
   pin,
   onToggle,
@@ -99,7 +113,8 @@ function PartCard({
   onStep,
 }: {
   group: Group;
-  side: Side;
+  /** Chosen at the top of the side: it comes first and lists more, in a list of its own that scrolls. */
+  focused: boolean;
   keep: string | null;
   pin: Pin | null;
   onToggle: (group: Group, id: string) => void;
@@ -107,30 +122,42 @@ function PartCard({
   onStep: (step: StepId) => void;
 }) {
   const entries = withPin(group, pin);
-  const shown = firstFew(entries, keep ?? (pin?.group === group.id ? pin.id : null));
+  const shown = firstFew(entries, keep ?? (pin?.group === group.id ? pin.id : null), focused ? FOCUS_SHOWN : undefined);
   const rest = entries.length - shown.length;
   const yours = group.tone !== 'others';
-  const badge =
-    group.tone === 'alert' ? 'bg-ds-danger-bg text-ds-danger' : group.tone === 'you' ? `${IDENTITY[side].bubble} text-fg-primary` : 'bg-ds-neutral-bg text-fg-secondary';
+  const badge = BADGE[group.tone];
   return (
     <section
       id={`side-${group.id}`}
+      data-part={group.id}
       aria-label={group.title}
-      className={`scroll-mt-4 overflow-hidden rounded-lg border border-ds-line ${yours ? 'bg-ds-base shadow-ds-m' : 'bg-white/60'}`}
+      className={`scroll-mt-4 overflow-hidden rounded-lg border ${focused ? 'border-ds-accent' : 'border-ds-line'} ${yours ? 'bg-ds-base shadow-ds-m' : 'bg-white/60'}`}
     >
-      <header className="flex items-center gap-3 px-4 py-3">
-        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${badge}`}>
-          <Icon name={group.icon} size={20} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h3 className="ds-label-m text-fg-primary">{group.title}</h3>
-          <p className="ds-support text-fg-secondary">{group.sub}</p>
-        </div>
-        <p className="ds-num-s text-fg-primary" aria-label={plural(group.entries.length, 'request')}>
-          {group.entries.length}
-        </p>
-      </header>
-      <ul className="flex flex-col divide-y divide-ds-line border-t border-ds-line">
+      <h3>
+        <button
+          type="button"
+          disabled={!group.step}
+          onClick={() => group.step && onStep(group.step)}
+          title={group.step ? 'Open these in the queue' : undefined}
+          className="group flex w-full items-center gap-3 px-4 py-3 text-left enabled:hover:bg-ds-hover enabled:active:bg-ds-press"
+        >
+          <span aria-hidden="true" className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${badge}`}>
+            <Icon name={group.icon} size={20} />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="ds-label-m text-fg-primary">{group.title}</span>
+            <span className="ds-support text-fg-secondary">{group.sub}</span>
+          </span>
+          <span className="ds-num-s text-fg-primary">
+            {group.entries.length}
+            <span className="sr-only"> {group.entries.length === 1 ? 'request' : 'requests'}</span>
+          </span>
+          {group.step && <Icon name="arrow_forward" size={18} className="text-fg-tertiary group-hover:text-fg-accent" />}
+        </button>
+      </h3>
+      <ul
+        className={`flex flex-col divide-y divide-ds-line border-t border-ds-line ${focused ? 'max-h-[560px] overflow-y-auto overscroll-contain' : ''}`}
+      >
         {shown.map((entry) => (
           <RequestRow key={entry.id} entry={entry} onOpen={(id) => onToggle(group, id)} expanded={pin?.id === entry.id}>
             <div
@@ -192,17 +219,46 @@ function SideTray({
 }) {
   const say = useVoice();
   const identity = IDENTITY[side];
-  const listed = data.groups.filter((group) => withPin(group, pin).length > 0);
+  const [focus, setFocus] = useState<string | null>(null);
+  const shownGroups = data.groups.filter((group) => withPin(group, pin).length > 0);
+  const chosen = shownGroups.find((group) => group.id === focus);
+  const listed = chosen ? [chosen, ...shownGroups.filter((group) => group !== chosen)] : shownGroups;
+
+  // The cards slide to their new places when a part is chosen or let go: each is drawn where it was,
+  // then moved to where it now is.
+  const cardsRef = useRef<HTMLDivElement>(null);
+  const tops = useRef(new Map<string, number>());
+  const order = listed.map((group) => group.id).join(' ');
+  useLayoutEffect(() => {
+    const cards = cardsRef.current;
+    if (!cards || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    for (const card of cards.querySelectorAll<HTMLElement>(':scope > [data-part]')) {
+      const before = tops.current.get(card.dataset.part!);
+      if (before !== undefined && before !== card.offsetTop) {
+        card.animate([{ transform: `translateY(${before - card.offsetTop}px)` }, { transform: 'none' }], {
+          duration: 360,
+          easing: 'cubic-bezier(0.2, 0, 0, 1)',
+        });
+      }
+    }
+  }, [order]);
+  useLayoutEffect(() => {
+    const cards = cardsRef.current;
+    if (!cards) return;
+    tops.current = new Map([...cards.querySelectorAll<HTMLElement>(':scope > [data-part]')].map((card) => [card.dataset.part!, card.offsetTop]));
+  });
   const yours = data.groups.filter((group) => group.tone !== 'others').reduce((sum, group) => sum + group.entries.length, 0);
-  // A part that is listed below is jumped to. One that only has a count opens in the queue.
+  // A part that is listed below is brought to the top of the side, and chosen again puts the side back.
+  // One that only has a count opens in the queue.
   const parts: Part[] = [
     ...data.groups.map((group) => ({
       id: group.id,
       label: group.short,
+      icon: { name: group.icon, badge: BADGE[group.tone] },
       hint: group.sub,
       tone: group.tone,
       count: group.entries.length,
-      go: () => document.getElementById(`side-${group.id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+      go: () => setFocus((current) => (current === group.id ? null : group.id)),
     })),
     ...data.quiet.map((item) => ({
       id: item.id,
@@ -232,11 +288,11 @@ function SideTray({
           <span className="ds-num-m text-fg-primary">{yours}</span>
           <span className="ds-body-m text-fg-secondary">{yours === 1 ? 'needs' : 'need'} you</span>
         </p>
-        <Breakdown title={title} parts={parts} />
-        <p className={`ds-body-m mt-1 rounded-lg rounded-tl-sm px-3 py-2 text-fg-primary ${identity.bubble}`}>{say(summary)}</p>
+        <Breakdown title={title} parts={parts} selected={chosen?.id ?? null} />
+        <p className={`ds-body-m mt-auto rounded-lg rounded-tl-sm px-3 py-2 text-fg-primary ${identity.bubble}`}>{say(summary)}</p>
       </div>
 
-      <div className="flex min-w-0 flex-col gap-3">
+      <div ref={cardsRef} className="relative flex min-w-0 flex-col gap-3">
         {listed.length === 0 ? (
           <div className="flex items-center gap-2 rounded-lg border border-ds-line bg-white/60 px-4 py-4">
             <Icon name="check_circle" size={20} fill className="text-ds-success" />
@@ -244,7 +300,7 @@ function SideTray({
           </div>
         ) : (
           listed.map((group) => (
-            <PartCard key={group.id} group={group} side={side} keep={keep} pin={pin} onToggle={onToggle} onOpen={onOpen} onStep={onStep} />
+            <PartCard key={group.id} group={group} focused={group === chosen} keep={keep} pin={pin} onToggle={onToggle} onOpen={onOpen} onStep={onStep} />
           ))
         )}
       </div>
@@ -269,7 +325,6 @@ export default function SplitOverviewV2({
   const { state } = useAgent();
   const say = useVoice();
   const { needs, entries, notices } = queue;
-  const work = useMemo(() => dayWorkOf(queue.cases), [queue.cases]);
   const sides = useSides(queue);
   const keep = state.tutorial.active ? TOUR_RECORD : null;
   const working = entries.some((entry) => entry.holder === 'agent');
@@ -332,21 +387,6 @@ export default function SplitOverviewV2({
             onStep={onStep}
           />
         </div>
-
-        <section aria-label="Done by the agent today" className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-lg border border-ds-line bg-ds-base px-4 py-3">
-          <h2 className="ds-label-m text-fg-primary">Done by the agent today</h2>
-          {[
-            { label: work.drafted === 1 ? 'request drafted' : 'requests drafted', value: work.drafted },
-            { label: 'submitted', value: work.submitted },
-            { label: work.answers === 1 ? 'payer answer read' : 'payer answers read', value: work.answers },
-          ].map((stat) => (
-            <p key={stat.label} className="flex items-baseline gap-1.5">
-              <span className="ds-num-s text-fg-primary">{stat.value}</span>
-              <span className="ds-body-s text-fg-secondary">{stat.label}</span>
-            </p>
-          ))}
-          {work.minutes > 0 && <p className="ds-support ml-auto text-fg-secondary">About {formatMinutes(work.minutes)} of work by hand. An estimate.</p>}
-        </section>
 
         {notices.length > 0 && (
           <Alert
