@@ -118,7 +118,8 @@ const DRAFTED_LABEL = /request form$|precertification form$|appeal letter/i;
 
 function Draft({ entry }: { entry: Entry }) {
   const { state, actions, level } = useAgent();
-  const [reviewing, setReviewing] = useState(false);
+  /** The review is open, on the packet document it was opened from when there is one. */
+  const [reviewing, setReviewing] = useState<{ focus?: string } | null>(null);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState('');
   const [reference, setReference] = useState('');
@@ -162,16 +163,21 @@ function Draft({ entry }: { entry: Entry }) {
             {agentCase.packet.map((label) => {
               const drafted = DRAFTED_LABEL.test(label);
               return (
-                <li
-                  key={label}
-                  title={drafted ? `Written by the ${AUTH_AGENT_NAME}` : 'From the chart, unchanged'}
-                  className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-xs ${
-                    drafted ? 'border-[#bfdcf6] bg-[#f3f8fe] text-[#1f5f99]' : 'border-outline bg-white text-text-primary'
-                  } ${label === agentCase.packetAdded ? 'ring-1 ring-primary' : ''}`}
-                >
-                  {drafted ? <Mark size={12} /> : <FileText className="h-3 w-3 text-text-secondary" strokeWidth={1.75} />}
-                  {label}
-                  {label === agentCase.packetAdded && <span className="font-medium text-primary">· Added</span>}
+                <li key={label}>
+                  <button
+                    type="button"
+                    onClick={() => setReviewing({ focus: label })}
+                    title={`Open ${label} · ${drafted ? `Written by the ${AUTH_AGENT_NAME}` : 'From the chart, unchanged'}`}
+                    className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-xs transition-colors ${
+                      drafted
+                        ? 'border-[#bfdcf6] bg-[#f3f8fe] text-[#1f5f99] hover:border-[#8fc0ec] hover:bg-[#e6f1fc]'
+                        : 'border-outline bg-white text-text-primary hover:border-black/25 hover:bg-surface-variant'
+                    } ${label === agentCase.packetAdded ? 'ring-1 ring-primary' : ''}`}
+                  >
+                    {drafted ? <Mark size={12} /> : <FileText className="h-3 w-3 text-text-secondary" strokeWidth={1.75} />}
+                    {label}
+                    {label === agentCase.packetAdded && <span className="font-medium text-primary">· Added</span>}
+                  </button>
                 </li>
               );
             })}
@@ -234,7 +240,7 @@ function Draft({ entry }: { entry: Entry }) {
                   {failing ? 'Reconnect' : 'Connect'} {portal.name}
                 </button>
               ))}
-            <button type="button" onClick={() => setReviewing(true)} className={SECONDARY}>
+            <button type="button" onClick={() => setReviewing({})} className={SECONDARY}>
               Read or edit the {what}
             </button>
             <button type="button" onClick={() => setAsking(true)} className={QUIET}>
@@ -252,7 +258,7 @@ function Draft({ entry }: { entry: Entry }) {
           </p>
         </div>
       )}
-      {reviewing && <ReviewModal agentCase={agentCase} record={record} onClose={() => setReviewing(false)} />}
+      {reviewing && <ReviewModal agentCase={agentCase} record={record} focus={reviewing.focus} onClose={() => setReviewing(null)} />}
     </>
   );
 

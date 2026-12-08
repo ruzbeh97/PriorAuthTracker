@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleAlert, FileText, Pencil, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, CircleAlert, FileText, GripVertical, Pencil, X } from 'lucide-react';
 import { criteriaWithRules, useAgent } from '../agent/agentStore';
 import { CLINIC, connectionBroken, portalById } from '../agent/scripts';
 import type { AgentCase } from '../agent/types';
@@ -12,9 +12,10 @@ import DocumentPreview from '../cart/DocumentPreview';
 import type { AuthRecord } from '../types';
 
 // Agent 6's review was a read-only viewer: one flat list of documents, and a footer that sent the reader
-// back to the request to act. This one is where the draft is finished. What the agent wrote is listed apart
-// from the chart, every claim it makes links to the chart document behind it, the wording can be changed
-// in place, and the draft is approved or sent back from here.
+// back to the request to act. This one is where the draft is finished. The whole packet reads as one scroll
+// of pages in the order the payer receives it, and that order can be changed. Every claim the agent makes
+// links to the page of the chart document behind it, the wording can be changed in place, and the draft is
+// approved or sent back from here.
 
 const PAGE_WIDTH = 600;
 const DATE = /\s*\d{1,2}\/\d{1,2}(?:\/\d{4})?/g;
@@ -93,7 +94,6 @@ function DraftLetter({
   editing,
   edits,
   saved,
-  citedId,
   onEdit,
   onCite,
 }: {
@@ -107,7 +107,6 @@ function DraftLetter({
   edits: Record<string, string>;
   /** Lines rewritten and saved earlier. */
   saved: Record<string, string>;
-  citedId: string | null;
   onEdit: (key: string, value: string) => void;
   onCite: (docId: string) => void;
 }) {
@@ -161,11 +160,8 @@ function DraftLetter({
                         key={cite.doc.id}
                         type="button"
                         onClick={() => onCite(cite.doc!.id)}
-                        aria-pressed={citedId === cite.doc.id}
-                        title={`Open ${cite.doc.title} beside the draft`}
-                        className={`ml-1.5 inline-flex items-center gap-0.5 rounded-[3px] px-1 align-baseline text-[10.5px] font-medium leading-[16px] transition-colors ${
-                          citedId === cite.doc.id ? 'bg-primary text-white' : 'bg-[#eef1fe] text-primary hover:bg-[#dfe3fb]'
-                        }`}
+                        title={`Go to ${cite.doc.title} in the packet`}
+                        className="ml-1.5 inline-flex items-center gap-0.5 rounded-[3px] bg-[#eef1fe] px-1 align-baseline text-[10.5px] font-medium leading-[16px] text-primary transition-colors hover:bg-[#dfe3fb]"
                       >
                         <FileText className="h-2.5 w-2.5" strokeWidth={2} />
                         {cite.doc.title}
@@ -196,31 +192,51 @@ const PRIMARY =
 const SECONDARY =
   'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-4 text-sm font-medium text-text-primary transition-colors hover:bg-black/5';
 
-export default function ReviewModal({ agentCase, record, onClose }: { agentCase: AgentCase; record: AuthRecord; onClose: () => void }) {
+/** The packet with one document moved from one place to another. */
+function moved<T>(items: T[], from: number, to: number): T[] {
+  const next = [...items];
+  const [item] = next.splice(from, 1);
+  next.splice(to > from ? to - 1 : to, 0, item);
+  return next;
+}
+
+export default function ReviewModal({
+  agentCase,
+  record,
+  focus,
+  onClose,
+}: {
+  agentCase: AgentCase;
+  record: AuthRecord;
+  /** The packet document to open on, by its label. Without one the review opens on the first page. */
+  focus?: string;
+  onClose: () => void;
+}) {
   const { state, actions, level } = useAgent();
   const criteria = useMemo(() => criteriaWithRules(agentCase, state.setup.payerRules), [agentCase, state.setup.payerRules]);
   const author = useDraftAuthor();
   const { packet } = useMemo(() => caseDocumentsFor(record, agentCase, criteria, author), [record, agentCase, criteria, author]);
-  const written = packet.filter((doc) => doc.drafted);
-  const chart = packet.filter((doc) => !doc.drafted);
-  const lead = written.find((doc) => /letter|appeal/i.test(doc.title)) ?? written[0] ?? packet[0];
+  const lettered = packet.some((doc) => doc.drafted && doc.preview.kind === 'letter');
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  /** A chart document opened from a claim, shown beside the draft that cites it. */
-  const [citedId, setCitedId] = useState<string | null>(null);
+  const [currentId, setCurrentId] = useState<string | null>(packet[0]?.id ?? null);
+  const [flashId, setFlashId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState('');
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
 
-  const selected = packet.find((doc) => doc.id === selectedId) ?? lead;
-  const cited = selected?.drafted ? chart.find((doc) => doc.id === citedId) : undefined;
   const name = draftName(agentCase);
   const portal = portalById(agentCase.portalId);
   const connected = state.setup.portals.includes(portal.id);
   const failing = connected && connectionBroken(state.setup, portal.id);
   const dirty = Object.keys(edits).length > 0;
   const saved = agentCase.draftEdits ?? {};
+  const open = agentCase.stage === 'draft_ready';
+
+  const viewer = useRef<HTMLDivElement>(null);
+  const pages = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -229,6 +245,39 @@ export default function ReviewModal({ agentCase, record, onClose }: { agentCase:
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  /** Scrolls the packet to a document's first page, and marks it for a moment so the eye finds it. */
+  const goTo = useCallback((docId: string, behavior: ScrollBehavior = 'smooth') => {
+    pages.current[docId]?.scrollIntoView({ block: 'start', behavior });
+    setCurrentId(docId);
+    setFlashId(docId);
+    window.setTimeout(() => setFlashId((before) => (before === docId ? null : before)), 1400);
+  }, []);
+
+  // Opened from a document on the request, the review starts on that document.
+  const focusId = focus ? packet[agentCase.packet.indexOf(focus)]?.id : undefined;
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !focusId) return;
+    opened.current = true;
+    goTo(focusId, 'auto');
+  }, [focusId, goTo]);
+
+  /** The document whose page fills the top of the viewer is the one the list marks as current. */
+  const onScroll = () => {
+    const top = viewer.current?.getBoundingClientRect().top ?? 0;
+    let current = packet[0]?.id ?? null;
+    for (const doc of packet) {
+      const node = pages.current[doc.id];
+      if (node && node.getBoundingClientRect().top - top <= 120) current = doc.id;
+    }
+    setCurrentId(current);
+  };
+
+  const reorder = (from: number, to: number) => {
+    if (from === to || from + 1 === to) return;
+    actions.reorderPacket(agentCase.recordId, moved(agentCase.packet, from, to));
+  };
 
   const save = () => {
     if (dirty) actions.editDraft(agentCase.recordId, edits);
@@ -240,44 +289,91 @@ export default function ReviewModal({ agentCase, record, onClose }: { agentCase:
     actions.approve(agentCase.recordId, { paced: false });
     onClose();
   };
-  const choose = (docId: string) => {
-    setSelectedId(docId);
-    setCitedId(null);
-  };
 
-  const listRow = (doc: CaseDocument) => {
-    const current = doc.id === selected?.id;
-    const beside = doc.id === cited?.id;
+  const listRow = (doc: CaseDocument, index: number) => {
+    const current = doc.id === currentId;
+    const edited = Object.keys(saved).some((key) => key.startsWith(`${doc.id}|`));
     return (
-      <li key={doc.id}>
-        <button
-          type="button"
-          aria-current={current}
-          onClick={() => choose(doc.id)}
-          className={`flex w-full items-start gap-2 rounded-lg px-2.5 py-2 text-left transition-colors ${
-            current ? 'bg-[#eef1fe]' : beside ? 'bg-surface-variant' : 'hover:bg-surface-variant'
+      <li
+        key={doc.id}
+        draggable={open}
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = 'move';
+          setDragging(index);
+        }}
+        onDragOver={(event) => {
+          if (dragging === null) return;
+          event.preventDefault();
+          const box = event.currentTarget.getBoundingClientRect();
+          setDropAt(event.clientY < box.top + box.height / 2 ? index : index + 1);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          if (dragging !== null && dropAt !== null) reorder(dragging, dropAt);
+          setDragging(null);
+          setDropAt(null);
+        }}
+        onDragEnd={() => {
+          setDragging(null);
+          setDropAt(null);
+        }}
+        className={`group/doc relative ${dragging === index ? 'opacity-40' : ''}`}
+      >
+        {dropAt === index && dragging !== null && <span aria-hidden="true" className="absolute inset-x-1 -top-[2px] h-0.5 rounded bg-primary" />}
+        {dropAt === index + 1 && dragging !== null && index === packet.length - 1 && (
+          <span aria-hidden="true" className="absolute inset-x-1 -bottom-[2px] h-0.5 rounded bg-primary" />
+        )}
+        <div
+          className={`flex items-start gap-1 rounded-lg py-2 pl-1 pr-1.5 transition-colors ${
+            current ? 'bg-[#eef1fe]' : doc.drafted ? 'bg-[#f3f8fe] hover:bg-[#e8f1fc]' : 'hover:bg-surface-variant'
           }`}
         >
-          {doc.drafted ? (
-            <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-              <Mark size={16} />
+          {open ? (
+            <span title="Drag to change the order" className="mt-0.5 flex h-4 w-4 shrink-0 cursor-grab items-center justify-center text-text-secondary active:cursor-grabbing">
+              <GripVertical className="h-3.5 w-3.5" strokeWidth={2} />
             </span>
           ) : (
-            <FileText className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary" strokeWidth={1.75} />
+            <span className="w-1 shrink-0" />
           )}
-          <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-medium leading-5 text-text-primary">{doc.title}</span>
-            <span className="block truncate text-xs leading-4 text-text-secondary">
-              {doc.drafted
-                ? Object.keys(saved).some((key) => key.startsWith(`${doc.id}|`))
-                  ? 'Edited by you'
-                  : 'You can edit this'
-                : beside
-                  ? 'Open beside the draft'
-                  : `${doc.source} · ${doc.date}`}
+          <span className="mt-0.5 w-4 shrink-0 text-right text-xs tabular-nums leading-4 text-text-secondary">{index + 1}</span>
+          <button type="button" aria-current={current} onClick={() => goTo(doc.id)} className="flex min-w-0 flex-1 items-start gap-2 pl-1 text-left">
+            {doc.drafted ? (
+              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
+                <Mark size={16} />
+              </span>
+            ) : (
+              <FileText className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary" strokeWidth={1.75} />
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-medium leading-5 text-text-primary">{doc.title}</span>
+              <span className="block truncate text-xs leading-4 text-text-secondary">
+                {doc.drafted ? (edited ? 'Edited by you' : `Written by the ${AUTH_AGENT_NAME}`) : `${doc.source} · ${doc.date}`}
+              </span>
             </span>
-          </span>
-        </button>
+          </button>
+          {open && (
+            <span className="flex shrink-0 flex-col opacity-0 transition-opacity focus-within:opacity-100 group-hover/doc:opacity-100">
+              <button
+                type="button"
+                disabled={index === 0}
+                onClick={() => reorder(index, index - 1)}
+                aria-label={`Move ${doc.title} up`}
+                className="flex h-4 w-5 items-center justify-center rounded text-text-secondary hover:bg-black/5 hover:text-text-primary disabled:opacity-30"
+              >
+                <ChevronUp className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                disabled={index === packet.length - 1}
+                onClick={() => reorder(index, index + 2)}
+                aria-label={`Move ${doc.title} down`}
+                className="flex h-4 w-5 items-center justify-center rounded text-text-secondary hover:bg-black/5 hover:text-text-primary disabled:opacity-30"
+              >
+                <ChevronDown className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+            </span>
+          )}
+        </div>
       </li>
     );
   };
@@ -311,102 +407,89 @@ export default function ReviewModal({ agentCase, record, onClose }: { agentCase:
         </header>
 
         <div className="flex min-h-0 flex-1">
-          <nav aria-label="Documents" className="flex w-[256px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-outline p-2">
-            {written.length > 0 && (
-              <div className="flex flex-col gap-0.5 rounded-lg bg-[#f3f8fe] p-1">
-                <p className="px-1.5 pb-0.5 pt-1 text-[11px] font-medium uppercase tracking-wide text-[#1f6fb5]">Written by the {AUTH_AGENT_NAME}</p>
-                <ul className="flex flex-col gap-0.5">{written.map(listRow)}</ul>
-              </div>
-            )}
-            <div className="flex flex-col gap-0.5 px-1">
-              <p className="px-1.5 pb-0.5 text-[11px] font-medium uppercase tracking-wide text-text-secondary">
-                From the chart, unchanged ({chart.length})
+          <nav aria-label="Documents" className="flex w-[272px] shrink-0 flex-col gap-1 overflow-y-auto border-r border-outline p-2">
+            <div className="px-1.5 pb-1 pt-1">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-text-secondary">The packet, in order ({packet.length})</p>
+              <p className="text-xs leading-4 text-text-secondary">
+                {open ? `${portal.name} receives them in this order. Drag a document, or use its arrows, to move it.` : `The order ${portal.name} received them in.`}
               </p>
-              <ul className="flex flex-col gap-0.5">{chart.map(listRow)}</ul>
             </div>
+            <ol className="flex flex-col gap-0.5" onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node) && setDropAt(null)}>
+              {packet.map(listRow)}
+            </ol>
           </nav>
 
-          {selected ? (
-            <div className="flex min-w-0 flex-1">
-              <section className="flex min-w-0 flex-1 flex-col">
-                <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-outline px-4 py-1.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-text-primary">{selected.title}</p>
-                    <p className="truncate text-xs text-text-secondary">
-                      {selected.drafted
-                        ? 'Written by the agent. A blue tag opens the document behind a claim.'
-                        : `${selected.source} · ${selected.date} · ${selected.pages} pg · Straight from the chart`}
-                    </p>
-                  </div>
-                  {selected.drafted && selected.preview.kind === 'letter' && agentCase.stage === 'draft_ready' &&
-                    (editing ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEdits({});
-                            setEditing(false);
-                          }}
-                          className="h-8 px-2 text-[13px] font-medium text-text-secondary hover:text-text-primary"
-                        >
-                          Discard
-                        </button>
-                        <button type="button" onClick={save} className={`${SECONDARY} h-8`}>
-                          {dirty ? 'Save changes' : 'Done'}
-                        </button>
-                      </>
-                    ) : (
-                      <button type="button" onClick={() => setEditing(true)} className={`${SECONDARY} h-8`}>
-                        <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
-                        Edit the wording
+          {packet.length > 0 ? (
+            <section className="flex min-w-0 flex-1 flex-col">
+              <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-outline px-4 py-1.5">
+                <p className="min-w-0 flex-1 truncate text-xs text-text-secondary">
+                  {packet.length} documents. Scroll to read the whole packet. A blue tag in what the agent wrote goes to the document behind the claim.
+                </p>
+                {lettered && open &&
+                  (editing ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEdits({});
+                          setEditing(false);
+                        }}
+                        className="h-8 px-2 text-[13px] font-medium text-text-secondary hover:text-text-primary"
+                      >
+                        Discard
                       </button>
-                    ))}
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto bg-surface-variant p-4">
-                  {selected.drafted ? (
-                    <DraftLetter
-                      doc={selected}
-                      facility={record.facility}
-                      agentCase={agentCase}
-                      packet={packet}
-                      criteria={criteria}
-                      editing={editing}
-                      edits={edits}
-                      saved={saved}
-                      citedId={cited?.id ?? null}
-                      onEdit={(key, value) => setEdits((before) => ({ ...before, [key]: value }))}
-                      onCite={(docId) => setCitedId((before) => (before === docId ? null : docId))}
-                    />
+                      <button type="button" onClick={save} className={`${SECONDARY} h-8`}>
+                        {dirty ? 'Save changes' : 'Done'}
+                      </button>
+                    </>
                   ) : (
-                    <DocumentPreview document={selected} facility={record.facility} />
-                  )}
-                </div>
-              </section>
-
-              {cited && (
-                <section aria-label={`Cited document: ${cited.title}`} className="flex min-w-0 flex-1 flex-col border-l border-outline">
-                  <div className="flex min-h-11 shrink-0 items-center gap-2 border-b border-outline px-4 py-1.5">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-text-primary">{cited.title}</p>
-                      <p className="truncate text-xs text-text-secondary">
-                        {cited.supports.length > 0 ? `Cited for: ${cited.supports.map((row) => row.label).join('; ')}` : `${cited.source} · ${cited.date}`}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setCitedId(null)}
-                      aria-label="Close the cited document"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-surface-variant hover:text-text-primary"
-                    >
-                      <X className="h-4 w-4" />
+                    <button type="button" onClick={() => setEditing(true)} className={`${SECONDARY} h-8`}>
+                      <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
+                      Edit the wording
                     </button>
+                  ))}
+              </div>
+              <div ref={viewer} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto bg-surface-variant px-4 pb-6">
+                {packet.map((doc, index) => (
+                  <div
+                    key={doc.id}
+                    ref={(node) => {
+                      pages.current[doc.id] = node;
+                    }}
+                    aria-label={`${index + 1}. ${doc.title}`}
+                    className="scroll-mt-0 pt-4"
+                  >
+                    <p className="mx-auto mb-1.5 flex max-w-[600px] items-center gap-1.5 text-xs text-text-secondary">
+                      <span className="tabular-nums">
+                        {index + 1} of {packet.length}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate font-medium text-text-primary">{doc.title}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="shrink-0">{doc.drafted ? `Written by the ${AUTH_AGENT_NAME}` : `${doc.source} · ${doc.date} · ${doc.pages} pg`}</span>
+                    </p>
+                    <div className={`mx-auto max-w-[600px] transition-shadow duration-500 ${flashId === doc.id ? 'shadow-[0_0_0_3px_rgba(64,91,242,0.55)]' : ''}`}>
+                      {doc.drafted ? (
+                        <DraftLetter
+                          doc={doc}
+                          facility={record.facility}
+                          agentCase={agentCase}
+                          packet={packet}
+                          criteria={criteria}
+                          editing={editing}
+                          edits={edits}
+                          saved={saved}
+                          onEdit={(key, value) => setEdits((before) => ({ ...before, [key]: value }))}
+                          onCite={(docId) => goTo(docId)}
+                        />
+                      ) : (
+                        <DocumentPreview document={doc} facility={record.facility} />
+                      )}
+                    </div>
                   </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto bg-surface-variant p-4">
-                    <DocumentPreview document={cited} facility={record.facility} />
-                  </div>
-                </section>
-              )}
-            </div>
+                ))}
+              </div>
+            </section>
           ) : (
             <div className="flex flex-1 items-center justify-center text-sm text-text-secondary">No documents yet.</div>
           )}

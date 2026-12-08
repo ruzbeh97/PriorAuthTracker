@@ -230,6 +230,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
       askProvider: (recordId) => dispatch({ type: 'case/ask-provider', recordId, now: nowIso(), uid: uid() }),
       sendBack: (recordId, note) => dispatch({ type: 'case/send-back', recordId, note, now: nowIso(), uid: uid() }),
       editDraft: (recordId, edits) => dispatch({ type: 'case/edit-draft', recordId, edits, now: nowIso(), uid: uid() }),
+      reorderPacket: (recordId, packet) => dispatch({ type: 'case/reorder-packet', recordId, packet, now: nowIso(), uid: uid() }),
       correctReading: (target, fields) =>
         dispatch({ type: 'read/correct', messageId: target.messageId, recordId: target.recordId, fields, now: nowIso(), uid: uid() }),
       sendChat: (recordId, text, files) =>

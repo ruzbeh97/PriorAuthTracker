@@ -308,6 +308,7 @@ export type AgentAction =
   | { type: 'case/payer-reply'; recordId: string; level: AgentLevel; now: string; uid: string }
   | { type: 'case/send-back'; recordId: string; note: string; now: string; uid: string }
   | { type: 'case/edit-draft'; recordId: string; edits: Record<string, string>; now: string; uid: string }
+  | { type: 'case/reorder-packet'; recordId: string; packet: string[]; now: string; uid: string }
   | {
       type: 'read/correct';
       recordId?: string;
@@ -1585,6 +1586,22 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
       });
     }
 
+    case 'case/reorder-packet': {
+      const current = state.cases[action.recordId];
+      if (!current || current.stage !== 'draft_ready') return state;
+      // The same documents in a new order, and nothing added or dropped on the way.
+      const same = action.packet.length === current.packet.length && [...action.packet].sort().join('\n') === [...current.packet].sort().join('\n');
+      if (!same || action.packet.join('\n') === current.packet.join('\n')) return state;
+      const last = current.events.at(-1);
+      const said = 'You changed the order of the documents in the packet';
+      return withCase(state, {
+        ...current,
+        packet: action.packet,
+        // Moving several documents in a row is one change, so it is logged once.
+        events: last?.text === said ? current.events : [...current.events, event(action.uid, 'reordered', action.now, said, { byUser: true })],
+      });
+    }
+
     case 'read/correct':
       return correctReading(state, action.fields, action.now, action.uid, action.messageId, action.recordId);
 
@@ -1943,6 +1960,8 @@ export interface AgentActions {
   sendBack: (recordId: string, note: string) => void;
   /** Agent 6.1: saves lines the authorizer rewrote in a document the agent drafted. */
   editDraft: (recordId: string, edits: Record<string, string>) => void;
+  /** Agent 6.1: puts the packet's documents in the order the authorizer wants them sent. */
+  reorderPacket: (recordId: string, packet: string[]) => void;
   /** Agent 6.1: corrects what the agent read from a payer's answer, named by its message or by the request it is on. */
   correctReading: (target: { messageId?: string; recordId?: string }, fields: Array<{ label: string; value: string }>) => void;
   /** A message typed to the agent, with any files attached to it. */
