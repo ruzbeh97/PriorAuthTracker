@@ -40,6 +40,8 @@ const DUE_TONE = {
 interface RowFrame {
   top: ReactNode;
   bottom: ReactNode;
+  /** Only the step to take, for a list elsewhere that already names the request and says where it stands. */
+  actionOnly?: boolean;
 }
 
 const RowFrameContext = createContext<RowFrame | null>(null);
@@ -74,6 +76,13 @@ function Columns({ evidence, title, actions, more }: { evidence?: ReactNode; tit
         {actions}
         {more}
       </>
+    );
+  }
+  if (frame.actionOnly) {
+    return (
+      <div aria-label="Suggested actions" className="min-w-0">
+        {title ? <ActionStep title={title}>{actions}</ActionStep> : actions}
+      </div>
     );
   }
   return (
@@ -805,6 +814,17 @@ function RowFooter({ entry, next, onNext, onOpenRequest }: { entry: Entry; next:
         </ol>
       )}
     </>
+  );
+}
+
+const ACTION_ONLY: RowFrame = { top: null, bottom: null, actionOnly: true };
+
+/** The step to take on a request, as an opened row of the queue table draws it, so a request can be worked where another list names it. */
+export function RequestAction({ entry }: { entry: Entry }) {
+  return (
+    <RowFrameContext.Provider value={ACTION_ONLY}>
+      <Body entry={entry} />
+    </RowFrameContext.Provider>
   );
 }
 

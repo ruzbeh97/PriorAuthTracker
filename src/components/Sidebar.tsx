@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { UNGROUPED_VERSIONS, VERSION_GROUPS, hasReviewFixes, usePrototypeVersion, type PrototypeVersion } from '../prototypeVersion';
+import { DASHBOARD_VERSIONS, UNGROUPED_VERSIONS, VERSION_GROUPS, hasReviewFixes, hasSplitDashboard, usePrototypeVersion, type PrototypeVersion } from '../prototypeVersion';
 import { useAgent } from '../agent/agentStore';
 import { ME } from '../afd/work';
 import {
@@ -228,6 +228,65 @@ function UserAvatar() {
   );
 }
 
+/** Agent 6.2 only: which of its dashboards is showing. It sits above the version picker and is gone on every other version. */
+function DashboardVersionPicker() {
+  const { dashboard, setDashboard } = usePrototypeVersion();
+  const [open, setOpen] = useState(false);
+  const current = DASHBOARD_VERSIONS.find((entry) => entry.id === dashboard) ?? DASHBOARD_VERSIONS[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+
+  return (
+    <div className="pb-1.5">
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        title={current.about}
+        className="flex h-7 w-full min-w-0 items-center gap-2 rounded-lg border border-black/15 bg-white px-2 text-[12px] text-shell-fg transition-colors hover:bg-black/5"
+      >
+        <span className="truncate font-medium">{current.label}</span>
+        <ChevronUp className="ml-auto h-3.5 w-3.5 shrink-0 text-shell-fg-subtle" strokeWidth={1.75} />
+      </button>
+
+      {open && (
+        <div className="fixed inset-0 z-50" onClick={() => setOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Dashboard version"
+            onClick={(event) => event.stopPropagation()}
+            className="absolute bottom-[120px] left-2 flex max-h-[calc(100vh-136px)] w-[224px] flex-col overflow-y-auto overscroll-contain rounded-xl border border-black/10 bg-white p-1.5 shadow-lg"
+          >
+            <div className="px-2 pb-1 pt-1 text-[11px] font-medium text-shell-fg-subtle">Agent 6.2 dashboard</div>
+            <div role="radiogroup" aria-label="Dashboard version" className="flex flex-col gap-0.5">
+              {DASHBOARD_VERSIONS.map((entry) => (
+                <VersionOption
+                  key={entry.id}
+                  label={entry.label}
+                  selected={entry.id === dashboard}
+                  onSelect={() => {
+                    setDashboard(entry.id);
+                    setOpen(false);
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PrototypeVersionPicker() {
   const { version, setVersion } = usePrototypeVersion();
   const [open, setOpen] = useState(false);
@@ -255,6 +314,7 @@ function PrototypeVersionPicker() {
 
   return (
     <div className="pb-2">
+      {hasSplitDashboard(version) && <DashboardVersionPicker />}
       <div className="flex gap-1.5">
         <button
           type="button"

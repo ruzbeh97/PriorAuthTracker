@@ -72,7 +72,7 @@ export const AGENT7_VERSIONS: Array<{ id: PrototypeVersion; number: string; word
 ];
 
 /** The version the prototype opens on. */
-export const DEFAULT_VERSION: PrototypeVersion = 'AFD Agent 6.1';
+export const DEFAULT_VERSION: PrototypeVersion = 'AFD Agent 6.2';
 
 /** Versions the picker lists on their own, above the testing variations, with the name each goes by. */
 export const UNGROUPED_VERSIONS: Array<{ id: PrototypeVersion; label: string }> = [
@@ -328,6 +328,32 @@ export function agentsLookAhead(version: PrototypeVersion): boolean {
   return hasAgentToday(version) || isRedesign(version);
 }
 
+/**
+ * The dashboards Agent 6.2 can open on. Everything else about 6.2 is the same whichever is chosen, so the
+ * dashboards can be compared with the same requests behind them. The picker lists them in this order.
+ */
+export const DASHBOARD_VERSIONS = [
+  { id: 'V1', label: 'Dashboard V1', about: 'Two sides: requests already sent, and new requests to send.' },
+  { id: 'V2', label: 'Dashboard V2', about: 'Each side in its own colour with a summary, and each part as its own card.' },
+] as const;
+
+export type DashboardVersion = (typeof DASHBOARD_VERSIONS)[number]['id'];
+
+const DEFAULT_DASHBOARD: DashboardVersion = 'V2';
+// Kept for the tab only, like the version itself, so a new visit opens on the default.
+const DASHBOARD_KEY = 'prior-auth:dashboard-version-selected';
+
+function loadDashboard(): DashboardVersion {
+  try {
+    const stored = window.sessionStorage.getItem(DASHBOARD_KEY);
+    const found = DASHBOARD_VERSIONS.find((entry) => entry.id === stored);
+    if (found) return found.id;
+  } catch {
+    // Storage can be unavailable in private browsing; then the default is all there is.
+  }
+  return DEFAULT_DASHBOARD;
+}
+
 /** How long Agent 6.1 and 6.2 are open before their two demo connections fail and the warnings about them appear. */
 const CONNECTIONS_BREAK_AFTER = 5 * 60 * 1000;
 
@@ -362,10 +388,23 @@ function storedVersion(): PrototypeVersion {
 const PrototypeVersionContext = createContext<{
   version: PrototypeVersion;
   setVersion: (version: PrototypeVersion) => void;
+  /** Which of Agent 6.2's dashboards is showing. Other versions ignore it. */
+  dashboard: DashboardVersion;
+  setDashboard: (dashboard: DashboardVersion) => void;
 } | null>(null);
 
 export function PrototypeVersionProvider({ children }: { children: ReactNode }) {
   const [version, setVersionState] = useState<PrototypeVersion>(loadVersion);
+  const [dashboard, setDashboardState] = useState<DashboardVersion>(loadDashboard);
+
+  const setDashboard = (next: DashboardVersion) => {
+    setDashboardState(next);
+    try {
+      window.sessionStorage.setItem(DASHBOARD_KEY, next);
+    } catch {
+      // Storage can be unavailable in private browsing; the choice still holds for this session.
+    }
+  };
 
   const setVersion = (next: PrototypeVersion) => {
     setConnectionDelay(next);
@@ -381,7 +420,7 @@ export function PrototypeVersionProvider({ children }: { children: ReactNode }) 
   };
 
   return (
-    <PrototypeVersionContext.Provider value={{ version, setVersion }}>
+    <PrototypeVersionContext.Provider value={{ version, setVersion, dashboard, setDashboard }}>
       {children}
     </PrototypeVersionContext.Provider>
   );

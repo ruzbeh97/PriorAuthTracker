@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useAgent } from '../agent/agentStore';
 import { TOUR_RECORD, type ChipTone } from '../agent/scripts';
 import { AUTH_AGENT_NAME, useVoice } from '../agent/voice';
@@ -8,6 +8,7 @@ import { formatMinutes, plural } from '../agent5/model';
 import { chipOf } from '../agent7/model';
 import { Mark } from '../agent7/parts';
 import { dayWorkOf, headlineOf, type Entry, type Queue, type StepId } from '../agent61/model';
+import { firstFew, useSides, type Group, type Quiet } from './sides';
 
 // Agent 6.2's dashboard. An authorizer carries two lists in mind: the requests already sent, which they
 // are waiting to hear back on, and the new requests still to send. Agent 6.1's dashboard put both in one
@@ -17,44 +18,6 @@ import { dayWorkOf, headlineOf, type Entry, type Queue, type StepId } from '../a
 // It is drawn in Design System 3.0: each side is the system's chart-widget card (a bordered card with no
 // shadow, the title in Label/L, the figure in the numeric style, a bar and its legend), and the rows use
 // its Link, Button and Alert, its Material Symbols icons, and its semantic colours.
-
-type Side = 'sent' | 'fresh';
-
-/** How many requests a group names before the rest become a count. */
-const SHOWN = 4;
-
-/**
- * Which side a request is on. A request is new until it has gone to the payer. A submission that stopped
- * part-way counts as sent, since it left the authorizer's hands, and an appeal follows a request that was sent.
- * An extension is a new request for more visits, so it is new until it goes out.
- */
-function sideOf(entry: Entry): Side {
-  const { stage, round } = entry.agentCase;
-  if (round === 'appeal') return 'sent';
-  return stage === 'assembling' || stage === 'needs_info' || stage === 'draft_ready' || stage === 'extension_due' ? 'fresh' : 'sent';
-}
-
-interface Group {
-  id: string;
-  title: string;
-  /** The title cut to a word or two, for the breakdown at the top of the side. */
-  short: string;
-  sub: string;
-  /** A Material Symbols glyph. */
-  icon: string;
-  tone: 'alert' | 'you' | 'others';
-  entries: Entry[];
-  /** The view of the queue that lists these and more like them, when there is one. */
-  step?: StepId;
-}
-
-/** A group's first few requests. The tour follows one request, so while it runs that one is always among them. */
-function firstFew(entries: Entry[], keep: string | null): Entry[] {
-  const first = entries.slice(0, SHOWN);
-  const kept = keep ? entries.find((entry) => entry.id === keep) : undefined;
-  if (!kept || first.includes(kept)) return first;
-  return [...first.slice(0, SHOWN - 1), kept];
-}
 
 /** What a part of a side means for the authorizer, in the system's semantic colours. */
 type Tone = 'alert' | 'you' | 'others' | 'payer' | 'done' | 'agent';
@@ -78,17 +41,32 @@ const STATUS_TEXT: Record<ChipTone, string> = {
   neutral: 'text-fg-secondary',
 };
 
-function RequestRow({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => void }) {
+/** One request on a side: who it is for, where it stands, and the date that matters when there is one. */
+export function RequestRow({
+  entry,
+  onOpen,
+  expanded,
+  children,
+}: {
+  entry: Entry;
+  onOpen: (id: string) => void;
+  /** Set where the row opens in place rather than in the queue. What it opens to is its children. */
+  expanded?: boolean;
+  children?: ReactNode;
+}) {
   const say = useVoice();
   const chip = chipOf(entry);
   const dated = entry.due && entry.urgency && entry.urgency !== 'later';
+  const inPlace = expanded !== undefined;
   return (
     <li>
       <button
         type="button"
         data-tour={`agent-row-${entry.id}`}
         onClick={() => onOpen(entry.id)}
-        className="flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-ds-hover active:bg-ds-press"
+        aria-expanded={expanded}
+        aria-controls={inPlace ? `side-request-${entry.id}` : undefined}
+        className={`flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-ds-hover active:bg-ds-press ${expanded ? 'bg-ds-1' : ''}`}
       >
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex items-baseline gap-2">
@@ -102,8 +80,9 @@ function RequestRow({ entry, onOpen }: { entry: Entry; onOpen: (id: string) => v
             {dueLabel(entry.due!.due)}
           </Tag>
         )}
-        <Icon name="chevron_right" size={20} className="text-fg-tertiary" />
+        <Icon name={inPlace ? (expanded ? 'expand_less' : 'expand_more') : 'chevron_right'} size={20} className="text-fg-tertiary" />
       </button>
+      {expanded && children}
     </li>
   );
 }
@@ -136,16 +115,8 @@ function GroupBlock({ group, keep, onOpen, onStep }: { group: Group; keep: strin
   );
 }
 
-interface Quiet {
-  id: string;
-  label: string;
-  tone: 'payer' | 'done' | 'agent';
-  count: number;
-  step: StepId;
-}
-
 /** One part of a side, as the breakdown draws it. */
-interface Part {
+export interface Part {
   id: string;
   label: string;
   hint: string;
@@ -158,7 +129,7 @@ interface Part {
  * The side at a glance, as the system's charts draw one: a bar cut in proportion to its parts, and under it
  * a legend whose swatches match the bar. Each legend item carries its count and is a button.
  */
-function Breakdown({ title, parts }: { title: string; parts: Part[] }) {
+export function Breakdown({ title, parts }: { title: string; parts: Part[] }) {
   const total = parts.reduce((sum, part) => sum + part.count, 0);
   return (
     <div className="flex flex-col gap-3">
@@ -260,13 +231,6 @@ function SideCard({
   );
 }
 
-/** Requests with someone else, the ones with a close date first. */
-function byDate(a: Entry, b: Entry): number {
-  if (a.due && b.due) return a.due.due.getTime() - b.due.due.getTime();
-  if (a.due || b.due) return a.due ? -1 : 1;
-  return Date.parse(b.agentCase.updatedAt) - Date.parse(a.agentCase.updatedAt);
-}
-
 export default function SplitOverview({
   queue,
   onOpen,
@@ -288,79 +252,7 @@ export default function SplitOverview({
   const keep = state.tutorial.active ? TOUR_RECORD : null;
   const working = entries.some((entry) => entry.holder === 'agent');
 
-  const sides = useMemo(() => {
-    const on = (side: Side, list: Entry[]) => list.filter((entry) => sideOf(entry) === side);
-    const waiting = entries.filter((entry) => entry.holder === 'others' || entry.holder === 'patient').sort(byDate);
-    const sentNeeds = on('sent', needs);
-    const freshNeeds = on('fresh', needs);
-    const count = (side: Side, test: (entry: Entry) => boolean) => on(side, entries).filter(test).length;
-    return {
-      sent: {
-        needs: sentNeeds.length,
-        groups: [
-          {
-            id: 'stopped',
-            title: 'Stopped or had an error',
-            short: 'Stopped',
-            icon: 'error',
-            sub: 'The agent could not finish sending these',
-            tone: 'alert',
-            entries: sentNeeds.filter((entry) => entry.kind === 'stopped'),
-            step: 'stopped',
-          },
-          {
-            id: 'back',
-            title: 'The payer answered',
-            short: 'Payer answered',
-            icon: 'reply',
-            sub: 'Denials, approvals to check, and texts to send',
-            tone: 'you',
-            entries: sentNeeds.filter((entry) => entry.kind !== 'stopped'),
-            step: 'back',
-          },
-          {
-            id: 'sent-others',
-            title: 'Waiting on others',
-            short: 'On others',
-            icon: 'hourglass_top',
-            sub: 'A provider or the patient has the next step',
-            tone: 'others',
-            entries: on('sent', waiting),
-          },
-        ] satisfies Group[],
-        quiet: [
-          { id: 'payer', label: 'With the payer', tone: 'payer', count: count('sent', (entry) => entry.holder === 'payer' || entry.agentCase.stage === 'submitting'), step: 'payer' },
-          { id: 'approved', label: 'Approved', tone: 'done', count: count('sent', (entry) => entry.step === 'approved'), step: 'approved' },
-        ] satisfies Quiet[],
-      },
-      fresh: {
-        needs: freshNeeds.length,
-        groups: [
-          {
-            id: 'ready',
-            title: 'Ready to send',
-            short: 'Ready to send',
-            icon: 'task',
-            sub: 'Drafted by the agent, waiting for your approval',
-            tone: 'you',
-            entries: freshNeeds,
-            step: 'ready',
-          },
-          {
-            id: 'fresh-others',
-            title: 'Waiting on others',
-            short: 'On others',
-            icon: 'hourglass_top',
-            sub: 'A provider has to sign or add something first',
-            tone: 'others',
-            entries: on('fresh', waiting),
-            step: 'build',
-          },
-        ] satisfies Group[],
-        quiet: [{ id: 'build', label: 'Being prepared', tone: 'agent', count: count('fresh', (entry) => entry.holder === 'agent'), step: 'build' }] satisfies Quiet[],
-      },
-    };
-  }, [entries, needs]);
+  const sides = useSides(queue);
 
   return (
     <div className="afd @container min-h-0 flex-1 overflow-y-auto bg-ds-1">

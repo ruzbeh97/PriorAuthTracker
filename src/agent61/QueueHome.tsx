@@ -16,8 +16,10 @@ import { Mark } from '../agent7/parts';
 import { OPEN_CREATE_AUTH_EVENT } from '../components/CreateAuthDrawer';
 import type { AuthRecord } from '../types';
 import { INITIAL_QUEUE_VIEW, STEPS, entriesFor, headlineOf, nextAfter, stepForStages, stepInfo, useQueue, type Entry, type Queue, type QueueView, type StepId } from './model';
-import { hasSplitDashboard, usePrototypeVersion } from '../prototypeVersion';
+import { hasSplitDashboard, usePrototypeVersion, type DashboardVersion } from '../prototypeVersion';
+import QueueFilters from '../agent62/QueueFilters';
 import SplitOverview from '../agent62/SplitOverview';
+import SplitOverviewV2 from '../agent62/SplitOverviewV2';
 import Overview from './Overview';
 import { Who, WhoName } from './parts';
 import RequestPane from './RequestPane';
@@ -297,9 +299,11 @@ function QueueScreen({
     if (view.reveal === 'notices') noticed.current?.scrollIntoView({ block: 'start' });
   }, [view.reveal]);
 
+  // Agent 6.2 draws the filters the way its dashboard draws a side.
+  const Filters = hasSplitDashboard(usePrototypeVersion().version) ? QueueFilters : StepBar;
   return (
     <>
-      <StepBar
+      <Filters
         queue={queue}
         step={view.step}
         onStep={(step) => onViewChange({ ...view, step, open: null, reveal: undefined })}
@@ -778,6 +782,9 @@ function QueueTable({
   );
 }
 
+/** Agent 6.2's dashboards, by the name the sidebar's picker gives each. V1 splits the day into sent and new. */
+const DASHBOARDS_62: Record<DashboardVersion, typeof Overview> = { V1: SplitOverview, V2: SplitOverviewV2 };
+
 export default function QueueHome({
   records,
   view,
@@ -807,9 +814,9 @@ export default function QueueHome({
   const queue = useQueue(records, clock);
   const [logOpen, setLogOpen] = useState(false);
   const dashboard = view.screen === 'dashboard';
-  const { version } = usePrototypeVersion();
-  // Agent 6.2 keeps everything of 6.1's but the dashboard, which it splits into sent and new.
-  const Home = hasSplitDashboard(version) ? SplitOverview : Overview;
+  const { version, dashboard: dashboardVersion } = usePrototypeVersion();
+  // Agent 6.2 keeps everything of 6.1's but the dashboard, and has more than one dashboard to choose from.
+  const Home = hasSplitDashboard(version) ? DASHBOARDS_62[dashboardVersion] : Overview;
 
   /** Opens a request in the queue, on the view of the queue that lists it. */
   const openInQueue = (id: string) => {
