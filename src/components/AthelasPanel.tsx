@@ -1,5 +1,9 @@
-import { useState } from 'react';
-import { ArrowUp, ChevronLeft, FileUp, Mic, SquarePen } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowUp, ChevronLeft, ChevronRight, FileUp, Mic, SquarePen } from 'lucide-react';
+import { useAgent } from '../agent/agentStore';
+import { formatWhen } from '../agent/scripts';
+import { AUTH_AGENT_NAME, useVoice } from '../agent/voice';
+import { answerAbout, examplePatient, type CaseAnswer } from './athelasAnswers';
 
 const QUICK_START = [
   'Preventive care for...',
@@ -11,6 +15,51 @@ interface Turn {
   id: number;
   from: 'you' | 'assistant';
   text: string;
+  /** Authorizations the answer is about, each with a link to open it. */
+  answers?: CaseAnswer[];
+}
+
+/** One authorization in an answer: where it stands, the agent's last step, and a link to it. */
+function AnswerCard({ answer }: { answer: CaseAnswer }) {
+  const { actions } = useAgent();
+  const say = useVoice();
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl border border-outline bg-white p-3">
+      <p className="flex items-baseline justify-between gap-2">
+        <span className="text-[13px] font-medium text-text-primary">{answer.patientName}</span>
+        <span className="truncate text-xs text-text-secondary">
+          {answer.payerName} · {answer.status}
+        </span>
+      </p>
+      {answer.step ? (
+        <p className="text-[13px] leading-5 text-text-primary">
+          {say(answer.step.text)}
+          <span className="text-text-secondary"> · {formatWhen(answer.step.at)}</span>
+        </p>
+      ) : (
+        <p className="text-[13px] leading-5 text-text-secondary">The agent hasn't taken a step on this one yet.</p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-3">
+        <button
+          type="button"
+          onClick={() => actions.focusRecord(answer.recordId)}
+          className="inline-flex items-center gap-0.5 text-[13px] font-medium text-primary hover:underline"
+        >
+          Open authorization
+          <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
+        </button>
+        {answer.step?.sourceId && (
+          <button
+            type="button"
+            onClick={() => actions.openSource(answer.step!.sourceId!)}
+            className="text-[13px] font-medium text-text-secondary hover:text-text-primary hover:underline"
+          >
+            View source
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function greeting(): string {
@@ -53,6 +102,29 @@ export default function AthelasPanel() {
   const [hello] = useState(greeting);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState('');
+  const agent = useAgent();
+  const cases = useMemo(() => (agent.enabled ? Object.values(agent.state.cases) : []), [agent.enabled, agent.state.cases]);
+  const example = examplePatient(cases);
+  const quickStart = example ? [`What was the last step the agent took for ${example}?`, ...QUICK_START] : QUICK_START;
+
+  const reply = (question: string): Omit<Turn, 'id' | 'from'> => {
+    const answers = answerAbout(question, cases);
+    if (!answers) {
+      return {
+        text: example
+          ? `In this prototype I can answer questions about a patient's prior authorization. Try "What was the last step the agent took for ${example}?"`
+          : 'Athelas Assistant is not connected in this prototype, so there is no answer to show yet.',
+      };
+    }
+    if (answers.length > 1) return { text: `${answers.length} patients match. Here is the last step the ${AUTH_AGENT_NAME} took on each:`, answers };
+    const [answer] = answers;
+    return {
+      text: answer.step
+        ? `The last step the ${AUTH_AGENT_NAME} took on ${answer.patientName}'s authorization:`
+        : `${answer.patientName}'s authorization is here, but the ${AUTH_AGENT_NAME} hasn't taken a step on it yet.`,
+      answers,
+    };
+  };
 
   const send = (text: string) => {
     const value = text.trim();
@@ -60,11 +132,7 @@ export default function AthelasPanel() {
     setTurns((current) => [
       ...current,
       { id: current.length, from: 'you', text: value },
-      {
-        id: current.length + 1,
-        from: 'assistant',
-        text: 'Athelas Assistant is not connected in this prototype, so there is no answer to show yet.',
-      },
+      { id: current.length + 1, from: 'assistant', ...reply(value) },
     ]);
     setDraft('');
   };
@@ -103,7 +171,7 @@ export default function AthelasPanel() {
 
           <div className="mx-2 mb-3 flex shrink-0 flex-col gap-2 rounded-xl bg-white p-3 shadow-[0px_1px_4px_rgba(0,0,0,0.08)]">
             <p className="text-xs text-text-secondary">Quick Start:</p>
-            {QUICK_START.map((item) => (
+            {quickStart.map((item) => (
               <button
                 key={item}
                 type="button"
@@ -117,18 +185,18 @@ export default function AthelasPanel() {
         </>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 py-4">
-          {turns.map((turn) => (
-            <p
-              key={turn.id}
-              className={`max-w-[85%] rounded-2xl px-3 py-2 text-[13px] leading-5 ${
-                turn.from === 'you'
-                  ? 'self-end bg-primary text-white'
-                  : 'self-start border border-outline bg-white text-text-primary'
-              }`}
-            >
-              {turn.text}
-            </p>
-          ))}
+          {turns.map((turn) =>
+            turn.from === 'you' ? (
+              <p key={turn.id} className="max-w-[85%] self-end rounded-2xl bg-primary px-3 py-2 text-[13px] leading-5 text-white">
+                {turn.text}
+              </p>
+            ) : (
+              <div key={turn.id} className="flex max-w-[92%] flex-col gap-2 self-start">
+                <p className="rounded-2xl border border-outline bg-white px-3 py-2 text-[13px] leading-5 text-text-primary">{turn.text}</p>
+                {turn.answers?.map((answer) => <AnswerCard key={answer.recordId} answer={answer} />)}
+              </div>
+            ),
+          )}
         </div>
       )}
 
