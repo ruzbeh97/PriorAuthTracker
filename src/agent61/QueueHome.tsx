@@ -20,6 +20,7 @@ import { hasSplitDashboard, usePrototypeVersion, type DashboardVersion } from '.
 import QueueFilters from '../agent62/QueueFilters';
 import SplitOverview from '../agent62/SplitOverview';
 import SplitOverviewV2 from '../agent62/SplitOverviewV2';
+import { describeQuery, isEmpty, matchesQuery, readPrompt } from './activityPrompt';
 import Overview from './Overview';
 import { Who, WhoName } from './parts';
 import RequestPane from './RequestPane';
@@ -160,7 +161,14 @@ function Notice({ alert, onAction }: { alert: Alert; onAction: (action: AlertAct
 function ActivityDrawer({ queue, onOpen, onClose }: { queue: Queue; onOpen: (recordId: string) => void; onClose: () => void }) {
   const { actions } = useAgent();
   const say = useVoice();
-  const feed = useMemo(() => buildFeed(queue.cases).slice(0, 80), [queue.cases]);
+  const all = useMemo(() => buildFeed(queue.cases), [queue.cases]);
+  const [prompt, setPrompt] = useState('');
+  const query = useMemo(() => readPrompt(prompt, queue.cases), [prompt, queue.cases]);
+  const asking = !isEmpty(query);
+  const found = useMemo(() => (asking ? all.filter((item) => matchesQuery(item, query)) : all), [all, query, asking]);
+  const feed = found.slice(0, asking ? 200 : 80);
+  // An example to try, named after a patient the agent has worked on.
+  const example = all.find((item) => item.actor !== 'you' && item.cases.length === 1)?.cases[0].snapshot.patientName;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -189,6 +197,50 @@ function ActivityDrawer({ queue, onOpen, onClose }: { queue: Queue; onOpen: (rec
             <X className="h-4 w-4" />
           </button>
         </header>
+        <form
+          role="search"
+          onSubmit={(event) => event.preventDefault()}
+          className="flex shrink-0 flex-col gap-2 border-b border-outline px-4 py-3"
+        >
+          <label className="flex h-9 items-center gap-2 rounded-lg border border-black/15 bg-white px-3 focus-within:border-primary">
+            <Search className="h-4 w-4 shrink-0 text-text-secondary" aria-hidden="true" />
+            <input
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              aria-label="Ask the activity log"
+              placeholder={example ? `Try "agent actions for ${example}"` : 'Ask the log what happened'}
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-text-primary outline-none placeholder:text-text-secondary"
+            />
+            {prompt && (
+              <button type="button" onClick={() => setPrompt('')} aria-label="Clear" className="text-text-secondary hover:text-text-primary">
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </label>
+          {asking ? (
+            <p role="status" className="text-xs leading-4 text-text-secondary">
+              {describeQuery(query, found.length)}
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {[example && `Agent actions for ${example}`, 'What I did today', 'Denied', 'Submitted'].filter(Boolean).map((suggestion) => (
+                <button
+                  key={suggestion as string}
+                  type="button"
+                  onClick={() => setPrompt(suggestion as string)}
+                  className="rounded-full border border-outline px-2.5 py-0.5 text-xs leading-5 text-text-secondary hover:border-primary hover:text-primary"
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+          )}
+        </form>
+        {asking && found.length === 0 && (
+          <p className="px-4 py-6 text-[13px] leading-5 text-text-secondary">
+            Nothing in the log matches. Try a patient's name, a payer, or a word like denied, approved, or submitted.
+          </p>
+        )}
         <ul className="min-h-0 flex-1 divide-y divide-outline overflow-y-auto px-4">
           {feed.map((item, index) => {
             const day = dayLabel(item.at);

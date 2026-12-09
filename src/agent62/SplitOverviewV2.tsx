@@ -343,7 +343,7 @@ export default function SplitOverviewV2({
 
   return (
     <div className="afd @container min-h-0 flex-1 overflow-y-auto bg-ds-1">
-      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4 p-6">
+      <div className="flex w-full flex-col gap-4 px-4 py-6 @[640px]:px-8 @[1100px]:px-16 @[1400px]:px-24">
         <div className="flex items-center gap-3">
           <Mark size={40} live={working} />
           <div className="min-w-0">
