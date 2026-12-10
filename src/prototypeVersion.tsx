@@ -354,12 +354,9 @@ function loadDashboard(): DashboardVersion {
   return DEFAULT_DASHBOARD;
 }
 
-/** How long Agent 6.1 and 6.2 are open before their two demo connections fail and the warnings about them appear. */
-const CONNECTIONS_BREAK_AFTER = 5 * 60 * 1000;
-
-/** Agent 6.1 and 6.2 open with every connection working. Agent 6 and the Agent 7s keep theirs broken from the start. */
+/** Agent 6.1 and 6.2 keep every connection working. Agent 6 and the Agent 7s keep theirs broken from the start. */
 function setConnectionDelay(version: PrototypeVersion): void {
-  delayBrokenConnections(isAgent61(version) ? CONNECTIONS_BREAK_AFTER : 0);
+  delayBrokenConnections(isAgent61(version) ? Infinity : 0);
 }
 
 /** The edition the chart package should render for a tracker version. */

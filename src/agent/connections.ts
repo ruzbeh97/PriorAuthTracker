@@ -6,7 +6,7 @@ let breakDelay = 0;
 
 /**
  * Holds the demo's broken connections back until the prototype has been open this long, so the first thing
- * seen is the work and not two warnings. Zero breaks them from the start.
+ * seen is the work and not two warnings. Zero breaks them from the start, and Infinity never does.
  */
 export function delayBrokenConnections(ms: number): void {
   breakDelay = ms;

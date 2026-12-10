@@ -716,11 +716,13 @@ function tourCoach(state: AgentState, actions: AgentActions, home: TourHome, red
       return {
         label,
         title: 'You decide when it goes out',
-        body: `Approving lets the agent sign in to ${portal.name}, fill in the form, and attach the packet.`,
+        body: split
+          ? `Look the draft over first. Approving it then lets the agent sign in to ${portal.name}, fill in the form, and attach the packet.`
+          : `Approving lets the agent sign in to ${portal.name}, fill in the form, and attach the packet.`,
         target: tour('agent-approve'),
         placement: 'left',
         dim: true,
-        action: 'Click Approve and submit',
+        action: split ? 'Click Review draft, then Approve and submit' : 'Click Approve and submit',
         recover: blocked
           ? {
               label: `Connect ${portal.name} for me`,

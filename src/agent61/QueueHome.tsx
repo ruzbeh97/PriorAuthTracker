@@ -11,6 +11,8 @@ import { buildFeed, dayLabel, patientList } from '../agent3/model';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_BUTTON } from '../agent3/styles';
 import { matches, plural, type GroupTone } from '../agent5/model';
 import { AuthorizationCell, GroupPill, OrderCell, PatientCell, StatusCell } from '../agent5/parts';
+import RowPanel from '../agent5/RowPanel';
+import { reviewKey } from '../agent5/view';
 import { chipOf } from '../agent7/model';
 import { Mark } from '../agent7/parts';
 import { OPEN_CREATE_AUTH_EVENT } from '../components/CreateAuthDrawer';
@@ -631,6 +633,9 @@ function QueueTable({
   const { level } = useAgent();
   const [query, setQuery] = useState('');
   const [closed, setClosed] = useState<Set<Group['id']>>(new Set());
+  // Agent 6.2 opens a row the way Agent 6 does: what the agent did on the left, each way forward as its own card on the right.
+  const agent6Rows = hasSplitDashboard(usePrototypeVersion().version);
+  const [reviewed, setReviewed] = useState<Set<string>>(new Set());
   const list = entriesFor(queue, view.step);
   const all = view.step === 'needs';
   const info = all ? null : stepInfo(view.step as Exclude<StepId, 'needs'>);
@@ -781,14 +786,23 @@ function QueueTable({
                       {open &&
                         group.entries.map((entry) => (
                           <TableRow key={entry.id} entry={entry} open={entry.id === chosen?.id} tools={tools} onToggle={toggle}>
-                            <RequestPane
-                              entry={entry}
-                              inline
-                              next={next}
-                              onNext={() => next && onViewChange({ ...view, step: 'needs', open: next.id, reveal: undefined })}
-                              onOpenRequest={onOpenRequest}
-                              onPin={() => {}}
-                            />
+                            {agent6Rows ? (
+                              <RowPanel
+                                row={entry}
+                                reviewed={reviewed.has(reviewKey(entry.agentCase))}
+                                onReviewed={() => setReviewed((before) => new Set(before).add(reviewKey(entry.agentCase)))}
+                                onOpenRequest={() => onOpenRequest(entry.id)}
+                              />
+                            ) : (
+                              <RequestPane
+                                entry={entry}
+                                inline
+                                next={next}
+                                onNext={() => next && onViewChange({ ...view, step: 'needs', open: next.id, reveal: undefined })}
+                                onOpenRequest={onOpenRequest}
+                                onPin={() => {}}
+                              />
+                            )}
                           </TableRow>
                         ))}
                       {group.id === 'list' && empty && !searching && (
@@ -859,7 +873,7 @@ export default function QueueHome({
   const [clock, setClock] = useState(0);
   useEffect(() => {
     const wait = connectionsBreakIn();
-    if (wait === 0) return;
+    if (wait === 0 || wait === Infinity) return;
     const timer = window.setTimeout(() => setClock((before) => before + 1), wait + 50);
     return () => window.clearTimeout(timer);
   }, []);
