@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, ChevronUp, CircleAlert, Clock, FileText, X } from 'lucide-react';
 import { useAgent } from '../agent/agentStore';
+import { Composer } from '../agent2/AgentChat';
+import Conversation from './Conversation';
 import { connectionBroken, firstName, formatWhen, portalById } from '../agent/scripts';
 import type { AgentCase, MemberIssue, QuestionIssue } from '../agent/types';
 import { AgentChip } from '../agent/ui';
@@ -954,8 +956,12 @@ export default function RequestPane({
           <div className="border-t border-outline pt-3">
             <Log agentCase={agentCase} />
           </div>
+
+          {quietStep && <Conversation agentCase={agentCase} />}
         </div>
       </div>
+
+      {quietStep && <Composer agentCase={agentCase} width="[&>*]:mx-auto [&>*]:max-w-[696px]" />}
     </section>
   );
 }

@@ -6,7 +6,9 @@ import { channelLabel, formatWhen, portalById } from '../agent/scripts';
 import { ACTOR_LABEL, actorOf, draftName, isLogEvent, nextStep } from '../agent3/model';
 import { ActorAvatar } from '../agent3/parts';
 import PacketReview from '../agent3/PacketReview';
-import { hasInlineDecisions, hasPlainWording, usePrototypeVersion } from '../prototypeVersion';
+import { Composer } from '../agent2/AgentChat';
+import Conversation from '../agent61/Conversation';
+import { hasInlineDecisions, hasPlainWording, hasSplitDashboard, usePrototypeVersion } from '../prototypeVersion';
 import { afterNext, standing, type Row } from './model';
 import Standing from './Standing';
 import RowSteps from './steps';
@@ -63,6 +65,8 @@ export default function RowPanel({
   const idle = agentCase.stage === 'monitoring';
   // Agent 6 lays out where a request stands the way its own page does.
   const structured = hasInlineDecisions(version);
+  // Agent 6.2's queue lets the authorizer write to the agent from the row, under the steps.
+  const prompting = hasSplitDashboard(version);
   const next = afterNext(nextStep(agentCase, state.setup, level, { plain }));
 
   // Opening a request, or its move to another group, should not leave its steps below the fold.
@@ -215,18 +219,26 @@ export default function RowPanel({
         )}
       </div>
 
-      {!idle && (
-        <div className="min-w-0 flex-1" aria-label="Suggested actions">
-          <RowSteps
-            row={row}
-            reviewed={reviewed}
-            onReviewed={() => {
-              // Reviewing means looking, so the criteria and the packet open as the step is ticked off.
-              setFilesOpen(true);
-              onReviewed();
-            }}
-            onOpenRequest={onOpenRequest}
-          />
+      {(!idle || prompting) && (
+        <div className="flex min-w-0 flex-1 flex-col gap-4" aria-label="Suggested actions">
+          {!idle && (
+            <RowSteps
+              row={row}
+              reviewed={reviewed}
+              onReviewed={() => {
+                // Reviewing means looking, so the criteria and the packet open as the step is ticked off.
+                setFilesOpen(true);
+                onReviewed();
+              }}
+              onOpenRequest={onOpenRequest}
+            />
+          )}
+          {prompting && (
+            <div className="flex flex-col gap-2 pl-8">
+              <Conversation agentCase={agentCase} divided={false} />
+              <Composer agentCase={agentCase} width="border-t-0! bg-transparent! p-0!" />
+            </div>
+          )}
         </div>
       )}
       {reviewing && <PacketReview agentCase={agentCase} record={row.record} onClose={() => setReviewing(false)} />}

@@ -133,7 +133,8 @@ function toUpload(file: File, index: number): UploadedFile {
   };
 }
 
-function Composer({ agentCase }: { agentCase: AgentCase }) {
+/** Where you write to the agent about a request. `width` adds classes to its frame, to hold it to a narrower column. */
+export function Composer({ agentCase, width = '' }: { agentCase: AgentCase; width?: string }) {
   const { actions } = useAgent();
   const [text, setText] = useState('');
   const [files, setFiles] = useState<UploadedFile[]>([]);
@@ -171,7 +172,7 @@ function Composer({ agentCase }: { agentCase: AgentCase }) {
     });
 
   return (
-    <div className="shrink-0 border-t border-outline bg-white p-3">
+    <div className={`shrink-0 border-t border-outline bg-white p-3 ${width}`}>
       <div className="flex flex-col rounded-2xl border border-outline bg-white transition-colors focus-within:border-primary">
         {files.length > 0 && (
           <div className="flex flex-wrap gap-1.5 px-2.5 pt-2.5">
